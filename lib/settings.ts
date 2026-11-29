@@ -3,6 +3,9 @@ import os from "node:os";
 import path from "node:path";
 
 export type LlmProvider = "anthropic" | "ollama" | "openai-compatible" | "none";
+export type BotEngine = "stockfish" | "maia";
+export const MAIA_LEVELS = [1100, 1200, 1300, 1400, 1500, 1600, 1700, 1800, 1900];
+
 export type CoachLevel = "beginner" | "club" | "advanced" | "master";
 
 export interface Settings {
@@ -19,6 +22,14 @@ export interface Settings {
   multipv: number;
   /** Bot strength when playing against the coach (Elo, 1320-3190 for Stockfish). */
   botElo: number;
+  /** Sparring bot: limited-strength engine, or Maia (human-like play, needs Lc0). */
+  botEngine: BotEngine;
+  /** Maia rating: 1100-1900 in steps of 100. */
+  maiaLevel: number;
+  /** Path to the lc0 binary used to run Maia. Empty = auto-detect. */
+  maiaLc0Path: string;
+  /** Folder holding maia-1100.pb.gz ... maia-1900.pb.gz. Empty = ./engines/maia or ~/.cochess/maia. */
+  maiaWeightsDir: string;
 
   llmProvider: LlmProvider;
   anthropicModel: string;
@@ -43,6 +54,10 @@ export const DEFAULT_SETTINGS: Settings = {
   analysisMs: 1500,
   multipv: 3,
   botElo: 1500,
+  botEngine: "stockfish",
+  maiaLevel: 1500,
+  maiaLc0Path: "",
+  maiaWeightsDir: "",
   llmProvider: "anthropic",
   anthropicModel: "claude-opus-5-5",
   anthropicEffort: "medium",
@@ -55,7 +70,7 @@ export const DEFAULT_SETTINGS: Settings = {
   coachLevel: "club",
 };
 
-const dir = process.env.COCHESS_HOME || path.join(os.homedir(), ".cochess");
+export const dir = process.env.COCHESS_HOME || path.join(os.homedir(), ".cochess");
 const file = path.join(dir, "settings.json");
 
 export function loadSettings(): Settings {

@@ -68,9 +68,30 @@ export default function SettingsPanel({ onClose }: { onClose: () => void }) {
               <Field label="think time (ms)" hint="Per analysed position.">{text("analysisMs", "", "number")}</Field>
               <Field label="lines (multipv)">{text("multipv", "", "number")}</Field>
             </div>
-            <Field label={`bot strength: ${s.botElo} elo`}>
-              <input type="range" min={1320} max={3190} step={10} value={Number(s.botElo)} onChange={set("botElo")} />
+            <h3 className="mono">sparring bot</h3>
+            <Field label="opponent" hint="Maia is trained on millions of human games: it plays (and errs) like a real player of that rating.">
+              <select value={String(s.botEngine)} onChange={set("botEngine")}>
+                <option value="stockfish">Stockfish (limited strength)</option>
+                <option value="maia">Maia (human-like, runs on Lc0)</option>
+              </select>
             </Field>
+            {s.botEngine === "maia" ? (
+              <>
+                <Field label={`maia rating: ${s.maiaLevel}`}>
+                  <input type="range" min={1100} max={1900} step={100} value={Number(s.maiaLevel)} onChange={set("maiaLevel")} />
+                </Field>
+                <Field label="lc0 path for maia" hint="Empty = auto-detect (PATH, ./engines/).">
+                  {text("maiaLc0Path", "/usr/local/bin/lc0  or  C:\\lc0\\lc0.exe")}
+                </Field>
+                <Field label="maia weights folder" hint="Holds maia-1100.pb.gz … maia-1900.pb.gz (github.com/CSSLab/maia-chess → maia_weights). Empty = ./engines/maia or ~/.cochess/maia.">
+                  {text("maiaWeightsDir", "path/to/maia_weights")}
+                </Field>
+              </>
+            ) : (
+              <Field label={`bot strength: ${s.botElo} elo`}>
+                <input type="range" min={1320} max={3190} step={10} value={Number(s.botElo)} onChange={set("botElo")} />
+              </Field>
+            )}
           </div>
           <div>
             <h3 className="mono">coach</h3>

@@ -25,6 +25,7 @@ What the analyser detects:
 ## Modes
 
 - **Play:** spar against the bot (1320 to 3190 Elo). Every move you make gets coached. When the bot blunders, the coach tells you there is something to punish without giving away the move. Hints come in 3 levels: the kind of idea, then the piece, then the move.
+- **Maia opponent:** pick **Maia** instead of Stockfish as the sparring bot. Maia is a neural network trained on millions of human games (1100–1900). It plays the moves a real player of that rating would play, including their typical mistakes, so the practice transfers to real games. It runs on Lc0 at 1 node, which is instant on CPU or GPU. You can switch between SF and Maia, and step the rating, right on the side screen.
 - **Analyze:** a free board with engine lines, an eval meter, threats and plans.
 - **Review:** paste a PGN to get accuracy for both sides, every move graded, and the key moments. Click a key moment for the full explanation.
 - **Ask:** chat with the coach, for example *"why not Bxf7+?"* or *"what's my plan here?"*. Any move you mention gets analysed by the engine before the coach answers.
@@ -39,13 +40,17 @@ What the analyser detects:
    - Stockfish (CPU): `apt install stockfish`, `brew install stockfish`, or download from stockfishchess.org.
    - **Lc0 (GPU):** download from lczero.org along with a network file (for example a BT4 net). In Settings, set the engine path to the lc0 binary, set the weights file, and set the backend: `cuda-auto` for NVIDIA, `metal` for Apple, `onnx-dml` for Windows DirectML.
    - You can also drop the binary into `./engines/`. Auto-detect looks there, on your `PATH`, and in common install locations.
-3. **Choose the coach's voice** in Settings:
+3. **Optional: Maia, the human-like bot.** You need `lc0` (see above) plus the Maia weights `maia-1100.pb.gz` … `maia-1900.pb.gz` from [CSSLab/maia-chess](https://github.com/CSSLab/maia-chess) (`maia_weights/` folder). Put them in `./engines/maia/` or `~/.cochess/maia/`, or point Settings → *maia weights folder* at them. Then choose **MAIA** on the side screen.
+4. **Choose the coach's voice** in Settings:
    - **Claude** (default, model `claude-opus-5-5`): set `ANTHROPIC_API_KEY` or paste a key in Settings. Requests use adaptive thinking and server-side refusal fallback.
    - **Ollama** (local GPU): `ollama pull qwen3:14b`. Use a bigger model (`qwen3:32b`, `llama3.3:70b`) if you have the VRAM.
    - **LM Studio, llama.cpp or vLLM:** any OpenAI-compatible `/v1` server.
    - **Built-in:** no LLM. You get structured, engine-grounded explanations, fully offline.
 
 ## Run
+
+The desktop window has no OS title bar or menu bar. The app's own top bar is the drag handle, and the native minimise, maximise and close buttons sit on top of it (traffic lights on macOS).
+
 
 ```bash
 npm run desktop       # build + open the desktop window (Electron)

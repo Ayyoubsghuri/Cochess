@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { findEngine, getEngine } from "@/lib/engine/uci";
+import { findEngine, findLc0, getEngine, maiaWeights } from "@/lib/engine/uci";
 import { loadSettings } from "@/lib/settings";
 
 export const runtime = "nodejs";
@@ -22,5 +22,9 @@ export async function GET() {
         : s.llmProvider === "openai-compatible"
           ? `Local · ${s.openaiModel}`
           : "Built-in";
-  return NextResponse.json({ enginePath: path, engine, error, llm, provider: s.llmProvider, level: s.coachLevel });
+  const maia =
+    s.botEngine === "maia"
+      ? { lc0: findLc0(s), weights: maiaWeights(s, s.maiaLevel) }
+      : null;
+  return NextResponse.json({ enginePath: path, engine, error, llm, provider: s.llmProvider, level: s.coachLevel, maia });
 }

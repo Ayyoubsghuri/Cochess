@@ -7,7 +7,7 @@ import { spawn, ChildProcessWithoutNullStreams } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { Chess } from "chess.js";
-import { loadSettings, Settings } from "../settings";
+import { MAIA_LEVELS, dir as cochessHome, loadSettings, Settings } from "../settings";
 
 export interface EngineLine {
   /** Moves in UCI notation. */
@@ -104,7 +104,7 @@ export class UciEngine {
     return run;
   }
 
-  async init(s: Settings) {
+  async init(s: Settings, extra: Record<string, string | number> = {}) {
     return this.enqueue(async () => {
       const done = this.waitFor((l) => l === "uciok", (l) => {
         if (l.startsWith("id name ")) this.name = l.slice(8);
@@ -118,6 +118,7 @@ export class UciEngine {
       this.setOption("UCI_ShowWDL", "true");
       if (s.lc0Weights) this.setOption("WeightsFile", s.lc0Weights);
       if (s.lc0Backend) this.setOption("Backend", s.lc0Backend);
+      for (const [k, v] of Object.entries(extra)) this.setOption(k, v);
       await this.ready();
     });
   }
@@ -195,6 +196,22 @@ export class UciEngine {
     });
   }
 
+  /** Move from a fixed node budget - Maia is meant to be played at 1 node (pure policy). */
+  nodesMove(fen: string, nodes: number): Promise<string | null> {
+    return this.enqueue(async () => {
+      if (this.currentMultipv !== 1) {
+        this.setOption("MultiPV", 1);
+        this.currentMultipv = 1;
+      }
+      await this.ready();
+      this.send(`position fen ${fen}`);
+      const done = this.waitFor((l) => l.startsWith("bestmove"));
+      this.send(`go nodes ${nodes}`);
+      const best = (await done).split(" ")[1];
+      return best && best !== "(none)" ? best : null;
+    });
+  }
+
   quit() {
     this.send("quit");
     setTimeout(() => this.proc.kill(), 500);
@@ -264,6 +281,16 @@ const CANDIDATES = [
   "C:\\Program Files\\Stockfish\\stockfish.exe",
 ];
 
+function isExecutable(t: string): boolean {
+  try {
+    const st = fs.statSync(t);
+    const exec = process.platform === "win32" ? /\.exe$/i.test(t) : (st.mode & 0o111) !== 0;
+    return st.isFile() && exec;
+  } catch {
+    return false;
+  }
+}
+
 export function findEngine(s: Settings): string | null {
   const tries = [s.enginePath, process.env.COCHESS_ENGINE ?? ""].filter(Boolean);
   const exe = process.platform === "win32" ? [".exe", ""] : [""];
@@ -304,4 +331,52 @@ export async function getEngine(): Promise<UciEngine> {
   }
   await g.__cochessEngine.ready;
   return g.__cochessEngine.engine;
+}
+
+// ---------------------------------------------------------------------------
+// Maia (human-like bot): Lc0 + Maia weights, one instance per rating level
+// ---------------------------------------------------------------------------
+
+export function findLc0(s: Settings): string | null {
+  const exe = process.platform === "win32" ? ["lc0.exe"] : ["lc0"];
+  const tries = [s.maiaLc0Path, /lc0|leela/i.test(s.enginePath) ? s.enginePath : ""].filter(Boolean);
+  for (const d of (process.env.PATH ?? "").split(path.delimiter)) for (const e of exe) tries.push(path.join(d, e));
+  for (const base of [path.join(process.cwd(), "engines"), path.join(process.cwd(), "engines", "lc0")])
+    for (const e of exe) tries.push(path.join(base, e));
+  tries.push("/usr/local/bin/lc0", "/opt/homebrew/bin/lc0", "C:\\lc0\\lc0.exe");
+  return tries.find(isExecutable) ?? null;
+}
+
+export function maiaWeights(s: Settings, level: number): string | null {
+  const lvl = MAIA_LEVELS.reduce((a, b) => (Math.abs(b - level) < Math.abs(a - level) ? b : a));
+  const dirs = [s.maiaWeightsDir, path.join(process.cwd(), "engines", "maia"), path.join(cochessHome, "maia")].filter(Boolean);
+  for (const d of dirs) {
+    for (const name of [`maia-${lvl}.pb.gz`, `maia-${lvl}.pb`]) {
+      const f = path.join(d, name);
+      if (fs.existsSync(f)) return f;
+    }
+  }
+  return null;
+}
+
+const gm = globalThis as unknown as { __cochessMaia?: { key: string; engine: UciEngine; ready: Promise<void> } };
+
+export async function getMaiaEngine(level: number): Promise<UciEngine> {
+  const s = loadSettings();
+  const lc0 = findLc0(s);
+  if (!lc0) throw new Error("Maia needs Lc0. Install lc0 (lczero.org) and set its path in Settings, or put it in ./engines/.");
+  const weights = maiaWeights(s, level);
+  if (!weights)
+    throw new Error(
+      `Maia weights not found. Download maia-1100…1900.pb.gz (github.com/CSSLab/maia-chess, folder maia_weights) into ./engines/maia/ or ${path.join(cochessHome, "maia")}, or set the folder in Settings.`,
+    );
+  const key = JSON.stringify([lc0, weights, s.lc0Backend]);
+  if (!gm.__cochessMaia || gm.__cochessMaia.key !== key || gm.__cochessMaia.engine.dead) {
+    gm.__cochessMaia?.engine.quit();
+    const engine = new UciEngine(lc0);
+    // A single node needs no search threads; the network does all the work.
+    gm.__cochessMaia = { key, engine, ready: engine.init({ ...s, threads: 1, lc0Weights: weights }) };
+  }
+  await gm.__cochessMaia.ready;
+  return gm.__cochessMaia.engine;
 }

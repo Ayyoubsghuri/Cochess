@@ -50,6 +50,7 @@ interface Status {
   llm: string;
   provider: string;
   level: string;
+  maia: { lc0: string | null; weights: string | null } | null;
 }
 
 const HEADLINE: Record<Classification, string> = {
@@ -117,7 +118,9 @@ export default function CoachApp() {
   const [pgnOpen, setPgnOpen] = useState(false);
   const [pgnText, setPgnText] = useState("");
   const [review, setReview] = useState<{ total: number; moves: ReviewMove[]; accuracy?: { white: number; black: number }; running: boolean } | null>(null);
-  const [botElo, setBotElo] = useState(1500);
+  const [bot, setBot] = useState<{ engine: "stockfish" | "maia"; elo: number; maia: number }>({ engine: "stockfish", elo: 1500, maia: 1500 });
+  const botElo = bot.engine === "maia" ? bot.maia : bot.elo;
+  const botName = bot.engine === "maia" ? `Maia ${bot.maia}` : `Stockfish ${bot.elo}`;
   const feedRef = useRef<HTMLDivElement>(null);
   const botPending = useRef(false);
 
@@ -132,9 +135,26 @@ export default function CoachApp() {
 
   const refreshStatus = useCallback(() => {
     api.status().then(setStatus).catch(() => undefined);
-    api.settings().then((s) => s?.botElo && setBotElo(Number(s.botElo))).catch(() => undefined);
+    api
+      .settings()
+      .then((s) => s && setBot({ engine: s.botEngine === "maia" ? "maia" : "stockfish", elo: Number(s.botElo), maia: Number(s.maiaLevel) }))
+      .catch(() => undefined);
   }, []);
   useEffect(refreshStatus, [refreshStatus]);
+
+  // Inside the desktop shell the title bar is hidden; our top bar becomes the drag region.
+  useEffect(() => {
+    const shell = new URLSearchParams(window.location.search).get("shell");
+    if (shell) document.documentElement.dataset.shell = shell;
+  }, []);
+
+  const updateBot = useCallback((p: Partial<{ engine: "stockfish" | "maia"; elo: number; maia: number }>) => {
+    setBot((b) => {
+      const next = { ...b, ...p };
+      void api.saveSettings({ botEngine: next.engine, botElo: next.elo, maiaLevel: next.maia });
+      return next;
+    });
+  }, []);
 
   useEffect(() => {
     feedRef.current?.scrollTo({ top: feedRef.current.scrollHeight, behavior: "smooth" });
@@ -271,11 +291,12 @@ export default function CoachApp() {
         void analyzePosition(next[next.length - 1].fen);
       } catch (e) {
         push({ role: "note", md: `Bot error: ${(e as Error).message}` });
+        refreshStatus();
       } finally {
         botPending.current = false;
       }
     },
-    [track, botElo, applyMove, push, explainMove, analyzePosition],
+    [track, botElo, applyMove, push, explainMove, analyzePosition, refreshStatus],
   );
 
   const onUserMove = useCallback(
@@ -310,10 +331,10 @@ export default function CoachApp() {
       setMoveReports({});
       setReview(null);
       setHintLevel(0);
-      push({ role: "note", md: `New game — you play ${color === "w" ? "White" : "Black"} vs. the bot (${botElo} Elo).` });
+      push({ role: "note", md: `New game — you play ${color === "w" ? "White" : "Black"} vs. ${botName}${bot.engine === "maia" ? " — a human-like bot that plays the moves real players at that rating play" : ""}.` });
       if (color === "b") void botTurn([]);
     },
-    [push, botTurn, botElo],
+    [push, botTurn, botName, bot.engine],
   );
 
   const takeBack = useCallback(() => {
@@ -514,7 +535,7 @@ export default function CoachApp() {
             <div className="screen-modes">
               <button className={`mode-tile ${mode === "play" ? "on" : ""}`} onClick={() => newGame(playerColor)}>
                 <span className="glyph">◉</span>
-                <span className="mono">BOT</span>
+                <span className="mono">{bot.engine === "maia" ? "MAIA" : "BOT"}</span>
                 <span className="mono small">{botElo}</span>
               </button>
               <button className={`mode-tile ${mode === "analyze" ? "on" : ""}`} onClick={() => setMode("analyze")}>
@@ -523,6 +544,21 @@ export default function CoachApp() {
                 <span className="mono small">BOARD</span>
               </button>
             </div>
+            {mode === "play" && (
+              <div className="screen-row mono">
+                <span>OPPONENT</span>
+                <button className={bot.engine === "stockfish" ? "chip wide on" : "chip wide"} onClick={() => updateBot({ engine: "stockfish" })} title="Stockfish at limited strength">SF</button>
+                <button className={bot.engine === "maia" ? "chip wide on" : "chip wide"} onClick={() => updateBot({ engine: "maia" })} title="Maia: human-like play (needs Lc0 + Maia weights)">MAIA</button>
+              </div>
+            )}
+            {mode === "play" && (
+              <div className="screen-row mono">
+                <span>RATING</span>
+                <button className="chip" onClick={() => updateBot(bot.engine === "maia" ? { maia: Math.max(1100, bot.maia - 100) } : { elo: Math.max(1320, bot.elo - 100) })}>−</button>
+                <b className="rating">{botElo}</b>
+                <button className="chip" onClick={() => updateBot(bot.engine === "maia" ? { maia: Math.min(1900, bot.maia + 100) } : { elo: Math.min(3190, bot.elo + 100) })}>+</button>
+              </div>
+            )}
             {mode === "play" && (
               <div className="screen-row mono">
                 <span>PLAY AS</span>
@@ -680,6 +716,18 @@ export default function CoachApp() {
                 ))}
                 {!keyMoments.length && <p className="mono dim">{review.running ? "analysing…" : "No major mistakes. Clean game."}</p>}
               </div>
+            </div>
+          )}
+          {status?.maia && (!status.maia.lc0 || !status.maia.weights) && (
+            <div className="panel warn">
+              <div className="panel-head mono">
+                <span>maia setup</span>
+              </div>
+              <p>
+                {!status.maia.lc0
+                  ? "Maia runs on Lc0, which wasn't found. Install lc0 (lczero.org) and set its path in Settings, or put it in ./engines/."
+                  : "Maia weights not found. Download maia-1100…1900.pb.gz from github.com/CSSLab/maia-chess (maia_weights) into ./engines/maia/, or set the folder in Settings."}
+              </p>
             </div>
           )}
           {status && !status.engine && (
