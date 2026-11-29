@@ -1,0 +1,31 @@
+{
+  "name": "cochess",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Desktop chess coach: engine-grounded explanations of why a move works, what it leads to, and the plans behind it.",
+  "main": "electron/main.cjs",
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "lint": "tsc --noEmit",
+    "test": "vitest run",
+    "desktop": "next build && electron .",
+    "desktop:dev": "COCHESS_DEV=1 electron ."
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.14.0",
+    "chess.js": "^1.4.0",
+    "next": "^16.1.6",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "electron": "^45.5.0",
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.2"
+  }
+}
