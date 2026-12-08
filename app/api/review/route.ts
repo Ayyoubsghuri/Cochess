@@ -1,28 +1,30 @@
-import { Chess } from "chess.js";
 import { getEngine } from "@/lib/engine/uci";
-import { moveReport } from "@/lib/analysis/report";
 import { loadSettings } from "@/lib/settings";
 import { errorResponse } from "@/lib/api";
+import { analyzeGame, movesFromPgn } from "@/lib/review/analyze-game";
+import { buildSummary } from "@/lib/review/summary";
+import { loadModel } from "@/lib/review/calibration";
 
 export const runtime = "nodejs";
 
 /**
- * Full-game review. Streams one JSON object per line (NDJSON):
- *   {type:"start", total, headers}
- *   {type:"move", index, ...summary}
- *   {type:"done", accuracy:{white,black}, counts}
+ * Full-game review (ChessLens method). Streams NDJSON:
+ *   {type:"start", total, headers, moves}
+ *   {type:"progress", done, total, stage}
+ *   {type:"move", move}                       one AnalyzedMove as soon as it is classified
+ *   {type:"done", moves, summary}            final moves (with "great" upgrades) + accuracy summary
  */
 export async function POST(req: Request) {
-  const { pgn, movetime } = await req.json();
-  const game = new Chess();
+  const { pgn, depth } = await req.json();
+  let parsed;
   try {
-    game.loadPgn(pgn);
+    parsed = movesFromPgn(pgn);
   } catch (e) {
     return errorResponse(new Error(`Could not read PGN: ${e instanceof Error ? e.message : e}`), 400);
   }
-  const moves = game.history({ verbose: true });
+  if (!parsed.moves.length) return errorResponse(new Error("The PGN has no moves."), 400);
   const s = loadSettings();
-  const ms = Number(movetime ?? Math.max(300, Math.round(s.analysisMs / 2)));
+  const d = Math.max(6, Math.min(30, Number(depth ?? s.reviewDepth)));
   const enc = new TextEncoder();
 
   const body = new ReadableStream<Uint8Array>({
@@ -30,33 +32,13 @@ export async function POST(req: Request) {
       const send = (o: unknown) => controller.enqueue(enc.encode(JSON.stringify(o) + "\n"));
       try {
         const engine = await getEngine();
-        send({ type: "start", total: moves.length, headers: game.getHeaders(), moves: moves.map((m) => ({ san: m.san, uci: m.from + m.to + (m.promotion ?? ""), before: m.before, after: m.after })) });
-        const acc: Record<"w" | "b", number[]> = { w: [], b: [] };
-        const counts: Record<string, Record<string, number>> = { w: {}, b: {} };
-        for (let i = 0; i < moves.length; i++) {
-          if (req.signal.aborted) break;
-          const m = moves[i];
-          const r = await moveReport(engine, m.before, m.from + m.to + (m.promotion ?? ""), ms, 2);
-          acc[m.color].push(r.accuracy);
-          counts[m.color][r.classification] = (counts[m.color][r.classification] ?? 0) + 1;
-          const whiteWin = m.color === "w" ? r.winAfter : 100 - r.winAfter;
-          send({
-            type: "move",
-            index: i,
-            san: m.san,
-            color: m.color,
-            classification: r.classification,
-            missedWin: r.missedWin,
-            accuracy: r.accuracy,
-            winDrop: r.winDrop,
-            whiteWin,
-            evalAfter: r.evalAfter,
-            best: r.best?.facts.san ?? null,
-            bestUci: r.best?.facts.uci ?? null,
-          });
-        }
-        const mean = (a: number[]) => (a.length ? Math.round(a.reduce((x, y) => x + y, 0) / a.length) : 0);
-        send({ type: "done", accuracy: { white: mean(acc.w), black: mean(acc.b) }, counts });
+        send({ type: "start", total: parsed.moves.length, headers: parsed.headers, moves: parsed.moves, depth: d });
+        const moves = await analyzeGame(engine, parsed.moves, d, {
+          onMove: (move) => send({ type: "move", move }),
+          onProgress: (done, total, stage) => send({ type: "progress", done, total, stage }),
+          aborted: () => req.signal.aborted,
+        });
+        send({ type: "done", moves, summary: buildSummary(moves, loadModel()) });
       } catch (e) {
         send({ type: "error", error: e instanceof Error ? e.message : String(e) });
       } finally {

@@ -13,6 +13,11 @@ import { COLOR_NAME, Color, NAME, Pos, VALUE, label, materialBalance, other, par
 import { PositionFeatures, positionFeatures, positionalChanges } from "./positional";
 import { Motif, allMotifs, discoveredAttacks, threats } from "./tactics";
 import type { EngineLine, UciEngine } from "../engine/uci";
+import type { AnalyzedMove, EngineEval, MoveQuality } from "../review/types";
+import { evalToWinChance, lineToEval } from "../review/winchance";
+import { classifyMove, isOnlyMove, onlyMoveCandidate } from "../review/classify";
+import { BookWalker } from "../review/openings";
+import { moveAccuracy as chesscomMoveAccuracy } from "../review/accuracy-model";
 
 // ---------------------------------------------------------------------------
 // Evaluation helpers
@@ -227,15 +232,8 @@ export function narrateLine(fen: string, line: EngineLine, maxPlies = 8): Narrat
 // Reports
 // ---------------------------------------------------------------------------
 
-export type Classification =
-  | "brilliant"
-  | "great"
-  | "best"
-  | "excellent"
-  | "good"
-  | "inaccuracy"
-  | "mistake"
-  | "blunder";
+/** Same labels as the ChessLens game review (incl. book and miss). */
+export type Classification = MoveQuality;
 
 export interface MoveReport {
   kind: "move";
@@ -281,20 +279,11 @@ export interface PositionReport {
   engine: string;
 }
 
-function classify(drop: number, isBest: boolean, sacrifice: boolean, onlyMove: boolean, winBefore: number): Classification {
-  if (isBest || drop < 0.6) {
-    if (sacrifice && winBefore < 92) return "brilliant";
-    if (onlyMove) return "great";
-    return "best";
-  }
-  if (drop < 2) return "excellent";
-  if (drop < 5) return "good";
-  if (drop < 10) return "inaccuracy";
-  if (drop < 15) return "mistake";
-  return "blunder";
-}
-
-export async function moveReport(engine: UciEngine, fen: string, uci: string, movetime: number, multipv = 3): Promise<MoveReport> {
+/**
+ * @param history UCI moves from the standard start up to `fen` (optional) -
+ *                used to recognise book moves, as in the game review.
+ */
+export async function moveReport(engine: UciEngine, fen: string, uci: string, movetime: number, multipv = 3, history?: string[]): Promise<MoveReport> {
   const mover = fen.split(" ")[1] === "b" ? "b" : "w";
   const lines = await engine.analyse(fen, { movetime, multipv });
   let playedLine = lines.find((l) => l.pv[0] === uci);
@@ -307,12 +296,27 @@ export async function moveReport(engine: UciEngine, fen: string, uci: string, mo
   const played = describeMove(fen, uci, featuresBefore);
   const mv = uciToMove(fen, uci);
 
-  const winBefore = povWin(bestLine, mover);
-  const winAfter = povWin(playedLine, mover);
-  const drop = Math.max(0, winBefore - winAfter);
-  const isBest = bestLine.pv[0] === uci;
-  const sacrifice = played.piecePutEnPrise >= 200 || (played.capture !== null && played.exchangeGain <= -200);
-  const onlyMove = lines.length > 1 && povWin(lines[0], mover) - povWin(lines[1], mover) >= 12;
+  // Classification: the ChessLens classifier (same as the full-game review).
+  const evBefore = lineToEval(fen, bestLine)!;
+  const evAfter: EngineEval = { ...lineToEval(fen, playedLine)!, fen: mv.after, bestMove: playedLine.pv[1] ?? null, continuation: playedLine.pv.slice(1).join(" ") };
+  let isBook = false;
+  if (history) {
+    const walker = new BookWalker();
+    isBook = [...history, uci].every((u) => walker.step(u));
+  }
+  const cls = classifyMove(evBefore, evAfter, uci, mover, isBook, fen);
+  let quality = cls.quality;
+  if (quality === "best" && lines[1]) {
+    const am: AnalyzedMove = {
+      index: 0, color: mover, san: mv.san, uci, fenBefore: fen, fenAfter: mv.after, evalBefore: evBefore, evalAfter: evAfter,
+      quality, evalDelta: cls.delta, evalLoss: cls.evalLoss, winPercentLoss: cls.winPercentLoss, isBestMove: cls.isBest, isCheck: false, opening: null,
+    };
+    if (onlyMoveCandidate(am, undefined) && isOnlyMove(evBefore, lineToEval(fen, lines[1])!, mover)) quality = "great";
+  }
+  const winBefore = mover === "w" ? evalToWinChance(evBefore) : 100 - evalToWinChance(evBefore);
+  const winAfter = mover === "w" ? evalToWinChance(evAfter) : 100 - evalToWinChance(evAfter);
+  const drop = cls.rawWinLoss;
+  const isBest = cls.isBest;
 
   // "What it leads to": the engine's continuation after the played move.
   const consequenceLine: EngineLine = { ...playedLine, pv: playedLine.pv.slice(1), san: playedLine.san.slice(1) };
@@ -331,12 +335,12 @@ export async function moveReport(engine: UciEngine, fen: string, uci: string, mo
     mover: COLOR_NAME[mover],
     moveNumber: Number(fen.split(" ")[5] ?? 1),
     played,
-    classification: classify(drop, isBest, sacrifice, onlyMove, winBefore),
-    missedWin: winBefore >= 80 && winAfter < 60,
+    classification: quality,
+    missedWin: quality === "miss" || (winBefore >= 80 && winAfter < 60),
     winBefore: Math.round(winBefore * 10) / 10,
     winAfter: Math.round(winAfter * 10) / 10,
     winDrop: Math.round(drop * 10) / 10,
-    accuracy: Math.round(moveAccuracy(drop)),
+    accuracy: Math.round(chesscomMoveAccuracy(drop)),
     evalBefore: evalText(bestLine),
     evalAfter: evalText(playedLine),
     consequence,

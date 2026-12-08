@@ -159,6 +159,7 @@ button:disabled { opacity: 0.35; cursor: default; }
 .mv i { font-style: normal; margin-left: 2px; }
 .mv.blunder i, .mv.mistake i { color: var(--orange); }
 .mv.inaccuracy i { color: #e3b23c; }
+.mv.miss i { color: #ff8a50; }
 .mv.brilliant i, .mv.great i { color: #4fc3f7; }
 .nav { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; margin-top: 6px; }
 .nav button { background: #151515; border: 1px solid #333; border-radius: 6px; padding: 3px 0; color: #ddd; }
@@ -254,6 +255,46 @@ button:disabled { opacity: 0.35; cursor: default; }
 .moments { display: grid; gap: 6px; max-height: 260px; overflow-y: auto; }
 .moment { display: grid; grid-template-columns: 44px 70px 1fr auto; gap: 8px; align-items: center; background: #fff; border: 1px solid #00000020; border-radius: 10px; padding: 7px 10px; text-align: left; font-size: 12.5px; }
 .moment:hover { border-color: var(--ink); }
+
+/* ---- game review (ChessLens method) ---- */
+.review .panel-head span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-right: 8px; }
+.rv-top { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 14px; margin-bottom: 12px; }
+.rv-acc { min-width: 0; }
+.seg { display: inline-flex; border: 2px solid var(--ink); border-radius: 10px; overflow: hidden; margin-bottom: 10px; }
+.seg button { background: none; border: 0; padding: 5px 10px; font-size: 11px; text-transform: uppercase; color: var(--ink); }
+.seg button.on { background: var(--ink); color: var(--paper); }
+.review .acc { flex-direction: column; gap: 8px; }
+.review .acc div { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto auto; column-gap: 8px; }
+.review .acc .name { font-size: 11px; text-transform: uppercase; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.review .acc b { grid-row: span 2; grid-column: 2; align-self: center; font-variant-numeric: tabular-nums; }
+.review .acc .dim { font-size: 10.5px; }
+.review .acc .black { background: var(--ink); color: var(--paper); }
+.review .acc .black .dim { color: #ffffff99; }
+.phases, .counts { border-collapse: collapse; font-size: 11px; width: 100%; font-variant-numeric: tabular-nums; }
+.phases { margin-top: 10px; }
+.phases th, .counts th { font-weight: 400; color: var(--muted); text-transform: uppercase; font-size: 10px; text-align: right; padding: 2px 4px; }
+.phases td, .counts td { text-align: right; padding: 3px 4px; border-top: 1px solid #00000014; }
+.phases td:first-child, .counts td:first-child { text-align: left; }
+.counts tr.zero td { color: #00000040; }
+.counts tr.zero .q { opacity: 0.35; }
+.q { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; color: #fff; font-style: normal; font-size: 8.5px; font-weight: 700; margin-right: 6px; vertical-align: middle; }
+.graph { position: relative; height: 120px; margin-bottom: 12px; border: 2px solid var(--ink); border-radius: 12px; overflow: hidden; }
+.graph svg { display: block; width: 100%; height: 100%; cursor: crosshair; }
+.g-bg { fill: #2a2a28; }
+.g-area { fill: #f5f5f2; }
+.g-mid { stroke: #8a8a85; stroke-width: 1; stroke-dasharray: 3 3; }
+.g-line { fill: none; stroke: var(--orange); stroke-width: 2; }
+.g-cursor { stroke: var(--orange); stroke-width: 2; }
+.g-hover { stroke: #7a7a75; stroke-width: 1; }
+.g-dot { position: absolute; width: 9px; height: 9px; border-radius: 50%; transform: translate(-50%, -50%); border: 1.5px solid #fff; pointer-events: none; }
+.g-tip { position: absolute; top: 6px; transform: translateX(-50%); background: var(--ink); color: var(--paper); padding: 4px 8px; border-radius: 8px; font-size: 11px; white-space: nowrap; pointer-events: none; }
+.calib { margin-top: 10px; }
+.link-dark { background: none; border: 0; padding: 0; font-size: 11px; color: var(--muted); text-align: left; }
+.link-dark:hover { color: var(--ink); }
+.calib-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; }
+.calib-row input { width: 90px; min-width: 0; border: 2px solid var(--ink); border-radius: 10px; padding: 7px 10px; background: #fff; font: inherit; }
+.calib-row .btn { padding: 7px 12px; }
+@media (max-width: 560px) { .rv-top { grid-template-columns: 1fr; } }
 .moment.blunder b, .moment.mistake b { color: var(--orange-deep); }
 .moment.brilliant b, .moment.great b { color: #1e88b8; }
 

@@ -26,7 +26,7 @@ async function post<T>(url: string, body: unknown, signal?: AbortSignal): Promis
 
 export const api = {
   analyze: (fen: string, signal?: AbortSignal) => post<PositionResult>("/api/analyze", { fen }, signal),
-  move: (fen: string, uci: string) => post<MoveResult>("/api/move", { fen, uci }),
+  move: (fen: string, uci: string, history?: string[]) => post<MoveResult>("/api/move", { fen, uci, history }),
   bot: (fen: string, elo?: number) => post<{ uci: string | null }>("/api/bot", { fen, elo }),
   settings: () => fetch("/api/settings").then((r) => r.json()),
   saveSettings: (patch: Record<string, unknown>) => post<Record<string, unknown>>("/api/settings", patch),

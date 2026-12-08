@@ -27,8 +27,21 @@ What the analyser detects:
 - **Play:** spar against the bot (1320 to 3190 Elo). Every move you make gets coached. When the bot blunders, the coach tells you there is something to punish without giving away the move. Hints come in 3 levels: the kind of idea, then the piece, then the move.
 - **Maia opponent:** pick **Maia** instead of Stockfish as the sparring bot. Maia is a neural network trained on millions of human games (1100–1900). It plays the moves a real player of that rating would play, including their typical mistakes, so the practice transfers to real games. It runs on Lc0 at 1 node, which is instant on CPU or GPU. You can switch between SF and Maia, and step the rating, right on the side screen.
 - **Analyze:** a free board with engine lines, an eval meter, threats and plans.
-- **Review:** paste a PGN to get accuracy for both sides, every move graded, and the key moments. Click a key moment for the full explanation.
+- **Review:** paste a PGN for a full game review: the opening (ECO + name), accuracy for both sides, ACPL, per-phase accuracy (opening / middlegame / endgame), move counts by quality and a clickable win-chance graph. Every move is graded *book, brilliant, great, best, excellent, good, inaccuracy, mistake, miss* or *blunder*. Click a key moment or the graph for the full explanation.
 - **Ask:** chat with the coach, for example *"why not Bxf7+?"* or *"what's my plan here?"*. Any move you mention gets analysed by the engine before the coach answers.
+
+## Game review & accuracy
+
+The review engine is ported from [ChessLens](https://github.com/Ayyoubsghuri/Chesslens):
+
+- Each position is searched once at `reviewDepth` (Settings, default 16), so move *i*'s "before" eval is move *i-1*'s "after" eval.
+- Moves are graded by win% lost (thresholds 0.4 / 1.2 / 2.5 / 6 / 12, with ×1.25 depth compensation). Book moves come from the lichess `chess-openings` set (CC0). *Miss* means a winning chance slipped away. *Brilliant* means a sound sacrifice. *Great* means the only good move (a second pass with two lines checks that every alternative is at least 15% worse) or a crushing blow.
+- **Chess.com-style accuracy** (CAPS-like): per-move `100·exp(-k·loss^p)` combined by a harmonic/arithmetic mix. It is self-calibrating: enter a game's real Chess.com numbers under the review and the model refits from your games (stored in `~/.cochess/accuracy.json`, reset with `POST /api/accuracy {"reset":true}`).
+- **Lichess accuracy**: volatility-weighted mean plus harmonic mean, the same formula lichess uses.
+- Phases use the Lichess Divider. ACPL caps each move at 10 pawns, so a missed mate doesn't swamp the average.
+- Live play uses the same classifier, so moves are graded the same way while you play.
+
+Not ported: the Maia-based game-rating estimate (it needs the Maia-3 ONNX model).
 
 ## Setup
 

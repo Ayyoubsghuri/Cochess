@@ -13,6 +13,8 @@ const LABEL: Record<string, string> = {
   best: "Best move",
   excellent: "Excellent",
   good: "Good",
+  book: "Book move",
+  miss: "Miss — a win slipped away",
   inaccuracy: "Inaccuracy ?!",
   mistake: "Mistake ?",
   blunder: "Blunder ??",

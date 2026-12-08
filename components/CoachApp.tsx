@@ -6,6 +6,9 @@ import Board, { Arrow } from "./Board";
 import Markdown from "./Markdown";
 import { PieceDefs } from "./Pieces";
 import SettingsPanel from "./SettingsPanel";
+import ReviewPanel, { AccuracyMethod, QUALITY_META, ReviewState } from "./ReviewPanel";
+import type { AnalyzedMove } from "@/lib/review/types";
+import type { GameSummary } from "@/lib/review/summary";
 import { MoveResult, PositionResult, api, streamJsonLines, streamText } from "@/lib/client";
 import type { Classification } from "@/lib/analysis/report";
 
@@ -30,19 +33,6 @@ interface Msg {
   streaming?: boolean;
 }
 
-interface ReviewMove {
-  index: number;
-  san: string;
-  color: "w" | "b";
-  classification: Classification;
-  missedWin: boolean;
-  accuracy: number;
-  whiteWin: number;
-  evalAfter: string;
-  best: string | null;
-  bestUci: string | null;
-}
-
 interface Status {
   engine: string | null;
   enginePath: string | null;
@@ -59,7 +49,9 @@ const HEADLINE: Record<Classification, string> = {
   best: "Best move",
   excellent: "Excellent",
   good: "Good",
+  book: "Book move",
   inaccuracy: "Inaccuracy",
+  miss: "Missed win",
   mistake: "Mistake",
   blunder: "Blunder",
 };
@@ -68,6 +60,7 @@ const GLYPH: Partial<Record<Classification, string>> = {
   brilliant: "!!",
   great: "!",
   inaccuracy: "?!",
+  miss: "×",
   mistake: "?",
   blunder: "??",
 };
@@ -117,7 +110,8 @@ export default function CoachApp() {
   const [question, setQuestion] = useState("");
   const [pgnOpen, setPgnOpen] = useState(false);
   const [pgnText, setPgnText] = useState("");
-  const [review, setReview] = useState<{ total: number; moves: ReviewMove[]; accuracy?: { white: number; black: number }; running: boolean } | null>(null);
+  const [review, setReview] = useState<ReviewState | null>(null);
+  const [accMethod, setAccMethod] = useState<AccuracyMethod>("chesscom");
   const [bot, setBot] = useState<{ engine: "stockfish" | "maia"; elo: number; maia: number }>({ engine: "stockfish", elo: 1500, maia: 1500 });
   const botElo = bot.engine === "maia" ? bot.maia : bot.elo;
   const botName = bot.engine === "maia" ? `Maia ${bot.maia}` : `Stockfish ${bot.elo}`;
@@ -137,7 +131,11 @@ export default function CoachApp() {
     api.status().then(setStatus).catch(() => undefined);
     api
       .settings()
-      .then((s) => s && setBot({ engine: s.botEngine === "maia" ? "maia" : "stockfish", elo: Number(s.botElo), maia: Number(s.maiaLevel) }))
+      .then((s) => {
+        if (!s) return;
+        setBot({ engine: s.botEngine === "maia" ? "maia" : "stockfish", elo: Number(s.botElo), maia: Number(s.maiaLevel) });
+        if (s.accuracyMethod === "lichess" || s.accuracyMethod === "chesscom") setAccMethod(s.accuracyMethod);
+      })
       .catch(() => undefined);
   }, []);
   useEffect(refreshStatus, [refreshStatus]);
@@ -226,7 +224,7 @@ export default function CoachApp() {
       let res = moveReports[i];
       if (!res) {
         try {
-          res = await track(api.move(ply.fenBefore, ply.uci));
+          res = await track(api.move(ply.fenBefore, ply.uci, allPlies.slice(0, i).map((p) => p.uci)));
         } catch (e) {
           push({ role: "note", md: `Engine error: ${(e as Error).message}` });
           return;
@@ -394,8 +392,9 @@ export default function CoachApp() {
     setPgnOpen(false);
     setMode("review");
     setMoveReports({});
-    setReview({ total: 0, moves: [], running: true });
-    push({ role: "note", md: "Reviewing the game — moves will be graded as the engine goes." });
+    const id = `g${Date.now()}`;
+    setReview({ id, total: 0, depth: 0, headers: {}, moves: [], summary: null, running: true, progress: { done: 0, total: 0, stage: "starting" } });
+    push({ role: "note", md: "Reviewing the game — each position is searched once, then moves are graded (ChessLens method)." });
     try {
       await track(
         streamJsonLines<Record<string, unknown>>("/api/review", { pgn: pgnText }, (o) => {
@@ -405,13 +404,22 @@ export default function CoachApp() {
             setPlies(ps);
             setCursor(0);
             setOrientation("w");
-            setReview({ total: Number(o.total), moves: [], running: true });
+            setReview((r) => (r ? { ...r, total: Number(o.total), depth: Number(o.depth), headers: (o.headers as Record<string, string>) ?? {} } : r));
+          } else if (o.type === "progress") {
+            setReview((r) => (r ? { ...r, progress: { done: Number(o.done), total: Number(o.total), stage: String(o.stage) } } : r));
           } else if (o.type === "move") {
-            setReview((r) => (r ? { ...r, moves: [...r.moves, o as unknown as ReviewMove] } : r));
+            const m = o.move as AnalyzedMove;
+            setReview((r) => (r ? { ...r, moves: [...r.moves, m] } : r));
           } else if (o.type === "done") {
-            setReview((r) => (r ? { ...r, accuracy: o.accuracy as { white: number; black: number }, running: false } : r));
-            const a = o.accuracy as { white: number; black: number };
-            push({ role: "coach", tag: "REVIEW", md: `Review complete. Accuracy — **White ${a.white}%**, **Black ${a.black}%**. Click a key moment to see what happened and why.` });
+            const sum = o.summary as GameSummary;
+            setReview((r) => (r ? { ...r, moves: o.moves as AnalyzedMove[], summary: sum, running: false } : r));
+            const a = sum.accuracy;
+            const op = sum.opening ? ` Opening: **${sum.opening.eco} ${sum.opening.name}**.` : "";
+            push({
+              role: "coach",
+              tag: "REVIEW",
+              md: `Review complete.${op} Accuracy — **White ${a.chesscom.white.toFixed(1)}**, **Black ${a.chesscom.black.toFixed(1)}** (Chess.com-style; Lichess ${a.lichess.white.toFixed(1)} / ${a.lichess.black.toFixed(1)}). ACPL ${sum.acpl.white} / ${sum.acpl.black}. Click a key moment or the graph to see what happened and why.`,
+            });
           } else if (o.type === "error") {
             push({ role: "note", md: `Review error: ${o.error}` });
           }
@@ -419,8 +427,8 @@ export default function CoachApp() {
       );
     } catch (e) {
       push({ role: "note", md: (e as Error).message });
-      setReview((r) => (r ? { ...r, running: false } : r));
     }
+    setReview((r) => (r ? { ...r, running: false } : r));
   }, [pgnText, push, track]);
 
   const jumpToMove = useCallback(
@@ -471,7 +479,6 @@ export default function CoachApp() {
   const movable = mode === "review" || over ? "none" : mode === "analyze" ? "both" : turn === playerColor && cursor === plies.length ? playerColor : "none";
 
   const reviewByIndex = new Map(review?.moves.map((m) => [m.index, m]) ?? []);
-  const keyMoments = (review?.moves ?? []).filter((m) => ["mistake", "blunder", "brilliant", "great"].includes(m.classification) || m.missedWin);
 
   const rows: { n: number; w?: { p: Ply; i: number }; b?: { p: Ply; i: number } }[] = [];
   plies.forEach((p, i) => {
@@ -481,8 +488,8 @@ export default function CoachApp() {
   });
 
   const glyphFor = (i: number) => {
-    const c = reviewByIndex.get(i)?.classification ?? moveReports[i]?.report.classification;
-    return c ? { g: GLYPH[c] ?? "", c } : null;
+    const c = reviewByIndex.get(i)?.quality ?? moveReports[i]?.report.classification;
+    return c ? { g: GLYPH[c] ?? "", c, color: QUALITY_META[c].color } : null;
   };
 
   return (
@@ -683,40 +690,17 @@ export default function CoachApp() {
             </div>
           )}
           {review && (
-            <div className="panel">
-              <div className="panel-head mono">
-                <span>game review</span>
-                <span>
-                  {review.moves.length}/{review.total}
-                </span>
-              </div>
-              <div className="progress">
-                <div style={{ width: `${review.total ? (review.moves.length / review.total) * 100 : 0}%` }} />
-              </div>
-              {review.accuracy && (
-                <div className="acc">
-                  <div>
-                    <span className="mono">white</span>
-                    <b>{review.accuracy.white}%</b>
-                  </div>
-                  <div>
-                    <span className="mono">black</span>
-                    <b>{review.accuracy.black}%</b>
-                  </div>
-                </div>
-              )}
-              <div className="moments">
-                {keyMoments.map((m) => (
-                  <button key={m.index} className={`moment ${m.classification}`} onClick={() => jumpToMove(m.index)}>
-                    <span className="mono">{Math.floor(m.index / 2) + 1}{m.color === "w" ? "." : "..."}</span>
-                    <b>{m.san}</b>
-                    <span className="mono">{m.missedWin ? "missed win" : m.classification}</span>
-                    {m.best && <span className="mono dim">best {m.best}</span>}
-                  </button>
-                ))}
-                {!keyMoments.length && <p className="mono dim">{review.running ? "analysing…" : "No major mistakes. Clean game."}</p>}
-              </div>
-            </div>
+            <ReviewPanel
+              review={review}
+              method={accMethod}
+              onMethod={(m) => {
+                setAccMethod(m);
+                void api.saveSettings({ accuracyMethod: m });
+              }}
+              cursor={cursor - 1}
+              onSelect={jumpToMove}
+              onCalibrated={(sum) => setReview((r) => (r ? { ...r, summary: sum } : r))}
+            />
           )}
           {status?.maia && (!status.maia.lc0 || !status.maia.weights) && (
             <div className="panel warn">

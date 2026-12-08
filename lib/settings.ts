@@ -20,6 +20,10 @@ export interface Settings {
   /** Time budget for analysing one position (ms). */
   analysisMs: number;
   multipv: number;
+  /** Engine depth for full-game review (each position searched once). */
+  reviewDepth: number;
+  /** Which accuracy to show first: Chess.com-style (CAPS-like) or Lichess. */
+  accuracyMethod: "chesscom" | "lichess";
   /** Bot strength when playing against the coach (Elo, 1320-3190 for Stockfish). */
   botElo: number;
   /** Sparring bot: limited-strength engine, or Maia (human-like play, needs Lc0). */
@@ -53,6 +57,8 @@ export const DEFAULT_SETTINGS: Settings = {
   hashMb: 256,
   analysisMs: 1500,
   multipv: 3,
+  reviewDepth: 16,
+  accuracyMethod: "chesscom",
   botElo: 1500,
   botEngine: "stockfish",
   maiaLevel: 1500,

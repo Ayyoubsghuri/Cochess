@@ -9,10 +9,10 @@ export const runtime = "nodejs";
 
 export async function POST(req: Request) {
   try {
-    const { fen, uci, movetime } = await req.json();
+    const { fen, uci, movetime, history } = await req.json();
     const s = loadSettings();
     const engine = await getEngine();
-    const report = await moveReport(engine, fen, uci, movetime ?? s.analysisMs, s.multipv);
+    const report = await moveReport(engine, fen, uci, movetime ?? s.analysisMs, s.multipv, Array.isArray(history) ? history : undefined);
     return NextResponse.json({ report, text: moveText(report) });
   } catch (e) {
     return errorResponse(e);
