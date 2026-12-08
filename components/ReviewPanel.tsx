@@ -52,7 +52,7 @@ function EvalGraph({ moves, cursor, onSelect }: { moves: AnalyzedMove[]; cursor:
   const ref = useRef<SVGSVGElement>(null);
   const [hover, setHover] = useState<number | null>(null);
   const W = 600;
-  const H = 120;
+  const H = 64;
   const pad = 4;
   const n = Math.max(moves.length, 1);
   const x = (i: number) => pad + ((W - 2 * pad) * (i + 0.5)) / n;
@@ -121,7 +121,6 @@ export default function ReviewPanel({
   onSelect: (i: number) => void;
   onCalibrated: (s: GameSummary) => void;
 }) {
-  const [calOpen, setCalOpen] = useState(false);
   const [cal, setCal] = useState({ white: "", black: "" });
   const [calMsg, setCalMsg] = useState("");
   const s = review.summary;
@@ -147,115 +146,119 @@ export default function ReviewPanel({
     }
   }
 
+  const [open, setOpen] = useState(false);
+
   return (
     <div className="panel review">
-      <div className="panel-head mono">
-        <span>game review{s?.opening ? ` · ${s.opening.eco} ${s.opening.name}` : ""}</span>
-        <span>{review.running ? `${review.progress.stage} ${pct}%` : `depth ${review.depth}`}</span>
+      <div className="rv-head mono">
+        <span className="rv-title">
+          review{s?.opening ? ` · ${s.opening.eco} ${s.opening.name}` : ""}
+        </span>
+        {review.running && <span className="dim">{review.progress.stage} {pct}%</span>}
+        <div className="seg mono" role="tablist" aria-label="Accuracy method">
+          <button className={method === "chesscom" ? "on" : ""} onClick={() => onMethod("chesscom")} title="Chess.com-style (CAPS-like), self-calibrating">
+            chess.com
+          </button>
+          <button className={method === "lichess" ? "on" : ""} onClick={() => onMethod("lichess")} title="Lichess accuracy (volatility-weighted)">
+            lichess
+          </button>
+        </div>
+        <button className="rv-more" onClick={() => setOpen((v) => !v)} aria-expanded={open}>
+          {open ? "less ▴" : "details ▾"}
+        </button>
       </div>
       {review.running && (
-        <div className="progress">
+        <div className="progress thin">
           <div style={{ width: `${pct}%` }} />
         </div>
       )}
 
-      <div className="rv-top">
+      <div className="rv-bar">
         <div className="rv-acc">
-          <div className="seg mono" role="tablist" aria-label="Accuracy method">
-            <button className={method === "chesscom" ? "on" : ""} onClick={() => onMethod("chesscom")} title="Chess.com-style (CAPS-like), self-calibrating">
-              chess.com
+          {(["white", "black"] as const).map((c) => (
+            <div key={c} className={`rv-chip ${c}`} title={`${c === "white" ? white : black} · ACPL ${s ? s.acpl[c] : "–"}`}>
+              <span className="mono">{(c === "white" ? white : black).slice(0, 10)}</span>
+              <b>{s ? s.accuracy[method][c].toFixed(1) : "··"}</b>
+            </div>
+          ))}
+        </div>
+        <EvalGraph moves={review.moves} cursor={cursor} onSelect={onSelect} />
+        <div className="rv-moments">
+          {keyMoments.map((m) => (
+            <button key={m.index} className="rv-m mono" onClick={() => onSelect(m.index)} title={QUALITY_META[m.quality].label}>
+              <i className="q" style={{ background: QUALITY_META[m.quality].color }}>{QUALITY_META[m.quality].glyph}</i>
+              {moveLabel(m)}
             </button>
-            <button className={method === "lichess" ? "on" : ""} onClick={() => onMethod("lichess")} title="Lichess accuracy (volatility-weighted)">
-              lichess
-            </button>
-          </div>
-          <div className="acc">
-            {(["white", "black"] as const).map((c) => (
-              <div key={c} className={c}>
-                <span className="mono name" title={c === "white" ? white : black}>{c === "white" ? white : black}</span>
-                <b>{s ? s.accuracy[method][c].toFixed(1) : "··"}</b>
-                <span className="mono dim">acpl {s ? s.acpl[c] : "–"}</span>
-              </div>
-            ))}
-          </div>
-          {s && s.phases[method].length > 0 && (
-            <table className="phases mono">
-              <thead>
-                <tr>
-                  <th />
-                  {s.phases[method].map((p) => (
-                    <th key={p.phase}>{p.phase}</th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {(["white", "black"] as const).map((c) => (
-                  <tr key={c}>
-                    <td>{c}</td>
+          ))}
+          {!keyMoments.length && <span className="mono dim">{review.running ? "analysing…" : "clean game"}</span>}
+        </div>
+      </div>
+
+      {open && (
+        <div className="rv-details">
+          <table className="counts mono">
+            <thead>
+              <tr>
+                <th />
+                <th>W</th>
+                <th>B</th>
+              </tr>
+            </thead>
+            <tbody>
+              {QUALITY_ORDER.map((q) => {
+                const w = s?.counts.w[q] ?? review.moves.filter((m) => m.color === "w" && m.quality === q).length;
+                const b = s?.counts.b[q] ?? review.moves.filter((m) => m.color === "b" && m.quality === q).length;
+                if (w + b === 0) return null;
+                return (
+                  <tr key={q}>
+                    <td>
+                      <i className="q" style={{ background: QUALITY_META[q].color }}>{QUALITY_META[q].glyph}</i>
+                      {QUALITY_META[q].label}
+                    </td>
+                    <td>{w}</td>
+                    <td>{b}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+          <div>
+            {s && (
+              <table className="phases mono">
+                <thead>
+                  <tr>
+                    <th />
+                    <th>acpl</th>
                     {s.phases[method].map((p) => (
-                      <td key={p.phase}>{p[c] == null ? "–" : p[c]!.toFixed(0)}</td>
+                      <th key={p.phase}>{p.phase}</th>
                     ))}
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-        </div>
-
-        <table className="counts mono">
-          <thead>
-            <tr>
-              <th />
-              <th>W</th>
-              <th>B</th>
-            </tr>
-          </thead>
-          <tbody>
-            {QUALITY_ORDER.map((q) => {
-              const w = s?.counts.w[q] ?? review.moves.filter((m) => m.color === "w" && m.quality === q).length;
-              const b = s?.counts.b[q] ?? review.moves.filter((m) => m.color === "b" && m.quality === q).length;
-              return (
-                <tr key={q} className={w + b === 0 ? "zero" : ""}>
-                  <td>
-                    <i className="q" style={{ background: QUALITY_META[q].color }}>{QUALITY_META[q].glyph}</i>
-                    {QUALITY_META[q].label}
-                  </td>
-                  <td>{w}</td>
-                  <td>{b}</td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
-
-      <EvalGraph moves={review.moves} cursor={cursor} onSelect={onSelect} />
-
-      <div className="moments">
-        {keyMoments.map((m) => (
-          <button key={m.index} className="moment" onClick={() => onSelect(m.index)}>
-            <span className="mono">{Math.floor(m.index / 2) + 1}{m.color === "w" ? "." : "..."}</span>
-            <b style={{ color: QUALITY_META[m.quality].color }}>{m.san}</b>
-            <span className="mono">{QUALITY_META[m.quality].label.toLowerCase()}</span>
-            {m.evalBefore?.bestMove && m.quality !== "brilliant" && m.quality !== "great" && <span className="mono dim">{fmtEval(m)}</span>}
-          </button>
-        ))}
-        {!keyMoments.length && <p className="mono dim">{review.running ? "analysing…" : "No key moments — a clean game."}</p>}
-      </div>
-
-      {s && method === "chesscom" && (
-        <div className="calib">
-          <button className="mono link-dark" onClick={() => setCalOpen((v) => !v)}>
-            {calOpen ? "− " : "+ "}know the real chess.com accuracy? teach the model ({s.model.samples} game{s.model.samples === 1 ? "" : "s"} learned)
-          </button>
-          {calOpen && (
-            <div className="calib-row">
-              <input inputMode="decimal" placeholder="white %" value={cal.white} onChange={(e) => setCal({ ...cal, white: e.target.value })} />
-              <input inputMode="decimal" placeholder="black %" value={cal.black} onChange={(e) => setCal({ ...cal, black: e.target.value })} />
-              <button className="btn mono" onClick={calibrate}>TEACH →</button>
-              {calMsg && <span className="mono dim">{calMsg}</span>}
-            </div>
-          )}
+                </thead>
+                <tbody>
+                  {(["white", "black"] as const).map((c) => (
+                    <tr key={c}>
+                      <td>{c}</td>
+                      <td>{s.acpl[c]}</td>
+                      {s.phases[method].map((p) => (
+                        <td key={p.phase}>{p[c] == null ? "–" : p[c]!.toFixed(0)}</td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+            {s && method === "chesscom" && (
+              <div className="calib">
+                <span className="mono dim">Real chess.com accuracy? Teach the model ({s.model.samples} learned)</span>
+                <div className="calib-row">
+                  <input inputMode="decimal" placeholder="white %" value={cal.white} onChange={(e) => setCal({ ...cal, white: e.target.value })} />
+                  <input inputMode="decimal" placeholder="black %" value={cal.black} onChange={(e) => setCal({ ...cal, black: e.target.value })} />
+                  <button className="btn mono" onClick={calibrate}>TEACH →</button>
+                </div>
+                {calMsg && <span className="mono dim">{calMsg}</span>}
+              </div>
+            )}
+          </div>
         </div>
       )}
     </div>

@@ -671,6 +671,19 @@ export default function CoachApp() {
 
         {/* ---------------- lower strip ---------------- */}
         <section className="strip">
+          {review && (
+            <ReviewPanel
+              review={review}
+              method={accMethod}
+              onMethod={(m) => {
+                setAccMethod(m);
+                void api.saveSettings({ accuracyMethod: m });
+              }}
+              cursor={cursor - 1}
+              onSelect={jumpToMove}
+              onCalibrated={(sum) => setReview((r) => (r ? { ...r, summary: sum } : r))}
+            />
+          )}
           {(mode !== "play" || showEngine) && pos && (
             <div className="panel">
               <div className="panel-head mono">
@@ -688,19 +701,6 @@ export default function CoachApp() {
                 </p>
               ))}
             </div>
-          )}
-          {review && (
-            <ReviewPanel
-              review={review}
-              method={accMethod}
-              onMethod={(m) => {
-                setAccMethod(m);
-                void api.saveSettings({ accuracyMethod: m });
-              }}
-              cursor={cursor - 1}
-              onSelect={jumpToMove}
-              onCalibrated={(sum) => setReview((r) => (r ? { ...r, summary: sum } : r))}
-            />
           )}
           {status?.maia && (!status.maia.lc0 || !status.maia.weights) && (
             <div className="panel warn">
