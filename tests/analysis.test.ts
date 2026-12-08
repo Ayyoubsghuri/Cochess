@@ -1,4 +1,4 @@
-import { describe, expect, it, afterAll } from "vitest";
+import { describe, expect, it, afterAll, beforeAll } from "vitest";
 import { Pos, see, parseSq } from "../lib/analysis/board";
 import { forks, lineTactics, hangingPieces, backRankWeakness, threats } from "../lib/analysis/tactics";
 import { positionFeatures } from "../lib/analysis/positional";
@@ -58,8 +58,12 @@ describe("positional", () => {
 
 const bin = findEngine(DEFAULT_SETTINGS);
 describe.skipIf(!bin)("with engine", () => {
-  const engine = new UciEngine(bin!);
-  afterAll(() => engine.quit());
+  // Created in beforeAll: vitest still runs a skipped describe's body while collecting tests.
+  let engine!: UciEngine;
+  beforeAll(() => {
+    engine = new UciEngine(bin!);
+  });
+  afterAll(() => engine?.quit());
   it("classifies a queen blunder and explains the refutation", async () => {
     await engine.init({ ...DEFAULT_SETTINGS, threads: 1, hashMb: 32 });
     // 1.e4 e5 2.Qh5 Nc6 3.Bc4 - Black must stop Qxf7#; ...Nf6?? allows mate.

@@ -79,7 +79,7 @@ Settings live in `~/.cochess/settings.json`. Override the location with `COCHESS
 npm run dist:win
 ```
 
-This builds `dist/Cochess-Setup-<version>.exe` (installer) and `dist/Cochess-<version>-portable.exe` (a single file, no install needed). Stockfish 17.1, Lc0 0.31.2 (CPU) and the nine Maia networks are downloaded and bundled, so analysis and the Maia bot work out of the box. Building the installer on Linux needs Wine. The **Desktop build** GitHub Action builds both on a Windows runner: run it from the Actions tab to get the exes as a build artifact, or push a `v*` tag (e.g. `git tag v0.1.0 && git push origin v0.1.0`) to publish them as a GitHub Release.
+This builds `dist/Cochess-Setup-<version>.exe` (installer) and `dist/Cochess-<version>-portable.exe` (a single file, no install needed). Stockfish 17.1, Lc0 0.31.2 (CPU) and the nine Maia networks are downloaded and bundled, so analysis and the Maia bot work out of the box. Building the installer on Linux needs Wine. The **Desktop build** GitHub Action builds both on a Windows runner: run it from the Actions tab (tick **Publish as a GitHub Release** to release it as `v<version>`, or untick it for just a build artifact), or push a `v*` tag (e.g. `git tag v0.1.0 && git push origin v0.1.0`) to publish them as a GitHub Release.
 
 The window has no OS title bar or menu bar. The app's top bar is the drag region, with its own minimize, maximize and close buttons. On macOS the traffic lights are kept, inset into the bar.
 

@@ -1,10 +1,16 @@
 name: Desktop build
 
 # Builds the Windows installer + portable exe (Stockfish, Lc0 and Maia bundled).
-#  - Run it by hand from the Actions tab: the exes are uploaded as a build artifact.
-#  - Push a tag like v0.1.0: the exes are also published as a GitHub Release.
+#  - Actions tab -> Run workflow: the exes are uploaded as a build artifact, and
+#    with "Publish as a GitHub Release" ticked, released as v<package.json version>.
+#  - Push a tag like v0.1.0 (or publish a release on GitHub): the exes are attached to that release.
 on:
   workflow_dispatch:
+    inputs:
+      release:
+        description: "Publish as a GitHub Release (tag v<package.json version>)"
+        type: boolean
+        default: true
   push:
     tags: ["v*"]
 
@@ -15,8 +21,8 @@ jobs:
   windows:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: 22
           cache: npm
@@ -26,16 +32,24 @@ jobs:
         run: npm run dist:win
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         with:
           name: Cochess-windows
           path: dist/*.exe
           if-no-files-found: error
+      - name: Release tag
+        id: tag
+        shell: bash
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then echo "tag=$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
+          else echo "tag=v$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"; fi
       - name: Publish GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.release)
         uses: softprops/action-gh-release@v2
         with:
-          name: Cochess ${{ github.ref_name }}
+          tag_name: ${{ steps.tag.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          name: Cochess ${{ steps.tag.outputs.tag }}
           files: dist/*.exe
           fail_on_unmatched_files: true
           body: |
