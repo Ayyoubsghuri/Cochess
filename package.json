@@ -13,8 +13,8 @@
     "desktop": "next build && electron .",
     "desktop:dev": "COCHESS_DEV=1 electron .",
     "desktop:prepare": "next build && node scripts/prepare-desktop.mjs",
-    "dist:win": "next build && node scripts/prepare-desktop.mjs --win && electron-builder --win --x64",
-    "dist": "next build && node scripts/prepare-desktop.mjs && electron-builder"
+    "dist:win": "next build && node scripts/prepare-desktop.mjs --win && electron-builder --win --x64 --publish never",
+    "dist": "next build && node scripts/prepare-desktop.mjs && electron-builder --publish never"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.14.0",

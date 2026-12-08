@@ -339,7 +339,7 @@ export async function getEngine(): Promise<UciEngine> {
 
 export function findLc0(s: Settings): string | null {
   const exe = process.platform === "win32" ? ["lc0.exe"] : ["lc0"];
-  const tries = [s.maiaLc0Path, /lc0|leela/i.test(s.enginePath) ? s.enginePath : ""].filter(Boolean);
+  const tries = [s.maiaLc0Path, process.env.COCHESS_LC0 ?? "", /lc0|leela/i.test(s.enginePath) ? s.enginePath : ""].filter(Boolean);
   for (const d of (process.env.PATH ?? "").split(path.delimiter)) for (const e of exe) tries.push(path.join(d, e));
   for (const base of [path.join(process.cwd(), "engines"), path.join(process.cwd(), "engines", "lc0")])
     for (const e of exe) tries.push(path.join(base, e));
@@ -349,7 +349,7 @@ export function findLc0(s: Settings): string | null {
 
 export function maiaWeights(s: Settings, level: number): string | null {
   const lvl = MAIA_LEVELS.reduce((a, b) => (Math.abs(b - level) < Math.abs(a - level) ? b : a));
-  const dirs = [s.maiaWeightsDir, path.join(process.cwd(), "engines", "maia"), path.join(cochessHome, "maia")].filter(Boolean);
+  const dirs = [s.maiaWeightsDir, process.env.COCHESS_MAIA_DIR ?? "", path.join(process.cwd(), "engines", "maia"), path.join(cochessHome, "maia")].filter(Boolean);
   for (const d of dirs) {
     for (const name of [`maia-${lvl}.pb.gz`, `maia-${lvl}.pb`]) {
       const f = path.join(d, name);

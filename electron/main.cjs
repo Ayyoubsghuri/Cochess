@@ -24,6 +24,13 @@ function bundledEngine() {
 async function createWindow() {
   const eng = bundledEngine();
   if (eng && !process.env.COCHESS_ENGINE) process.env.COCHESS_ENGINE = eng;
+  // Bundled Maia: Lc0 + the nine Maia networks (Windows build).
+  if (process.resourcesPath) {
+    const lc0 = path.join(process.resourcesPath, "engines", "lc0", process.platform === "win32" ? "lc0.exe" : "lc0");
+    const maia = path.join(process.resourcesPath, "engines", "maia");
+    if (fs.existsSync(lc0) && !process.env.COCHESS_LC0) process.env.COCHESS_LC0 = lc0;
+    if (fs.existsSync(maia) && !process.env.COCHESS_MAIA_DIR) process.env.COCHESS_MAIA_DIR = maia;
+  }
 
   let url = "http://localhost:3000";
   if (!process.env.COCHESS_DEV) {
