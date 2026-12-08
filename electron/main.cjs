@@ -1,19 +1,32 @@
 // Electron shell for Cochess: a native desktop window around the Next.js app.
-// The OS title bar and menu bar are hidden; the app's own top bar is the
-// drag region and the native window buttons are drawn on top of it.
-const { app, BrowserWindow, Menu, shell } = require("electron");
+// Windows/Linux: fully frameless (no OS title bar, no menu bar); the app's top
+// bar is the drag region and carries its own minimize/maximize/close buttons.
+// macOS keeps its traffic lights inset into the top bar.
+const { app, BrowserWindow, Menu, ipcMain, shell } = require("electron");
+const fs = require("node:fs");
 const path = require("node:path");
 const { startServer } = require("./server.cjs");
 
 let win;
 
-const BAR_HEIGHT = 52;
+// Bundled Stockfish (Windows build ships it in resources/engines).
+function bundledEngine() {
+  if (!process.resourcesPath) return null;
+  const dir = path.join(process.resourcesPath, "engines");
+  try {
+    const f = fs.readdirSync(dir).find((n) => /^stockfish/i.test(n) && (process.platform === "win32") === /\.exe$/i.test(n));
+    return f ? path.join(dir, f) : null;
+  } catch {
+    return null;
+  }
+}
 
 async function createWindow() {
+  const eng = bundledEngine();
+  if (eng && !process.env.COCHESS_ENGINE) process.env.COCHESS_ENGINE = eng;
+
   let url = "http://localhost:3000";
   if (!process.env.COCHESS_DEV) {
-    // Run from the project root so ./engines and .next resolve.
-    process.chdir(path.join(__dirname, ".."));
     const { port } = await startServer();
     url = `http://127.0.0.1:${port}`;
   }
@@ -25,13 +38,11 @@ async function createWindow() {
     minHeight: 700,
     backgroundColor: "#e6e6e3",
     title: "Cochess",
-    // No OS header: keep only the window controls, blended into the app's top bar.
-    titleBarStyle: mac ? "hiddenInset" : "hidden",
-    ...(mac
-      ? { trafficLightPosition: { x: 18, y: 18 } }
-      : { titleBarOverlay: { color: "#e6e6e3", symbolColor: "#151515", height: BAR_HEIGHT } }),
-    webPreferences: { contextIsolation: true, sandbox: true },
+    show: false,
+    ...(mac ? { titleBarStyle: "hiddenInset", trafficLightPosition: { x: 18, y: 18 } } : { frame: false }),
+    webPreferences: { contextIsolation: true, sandbox: true, preload: path.join(__dirname, "preload.cjs") },
   });
+  win.once("ready-to-show", () => win.show());
   // Open external links in the browser, never inside the app window.
   win.webContents.setWindowOpenHandler(({ url: u }) => {
     shell.openExternal(u);
@@ -39,6 +50,14 @@ async function createWindow() {
   });
   await win.loadURL(`${url}/?shell=${process.platform}`);
 }
+
+ipcMain.on("win", (e, action) => {
+  const w = BrowserWindow.fromWebContents(e.sender);
+  if (!w) return;
+  if (action === "minimize") w.minimize();
+  else if (action === "maximize") (w.isMaximized() ? w.unmaximize() : w.maximize());
+  else if (action === "close") w.close();
+});
 
 // No File/Edit/View menu bar on Windows/Linux (macOS keeps its system menu).
 if (process.platform !== "darwin") Menu.setApplicationMenu(null);

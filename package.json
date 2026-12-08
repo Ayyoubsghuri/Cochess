@@ -11,7 +11,10 @@
     "lint": "tsc --noEmit",
     "test": "vitest run",
     "desktop": "next build && electron .",
-    "desktop:dev": "COCHESS_DEV=1 electron ."
+    "desktop:dev": "COCHESS_DEV=1 electron .",
+    "desktop:prepare": "next build && node scripts/prepare-desktop.mjs",
+    "dist:win": "next build && node scripts/prepare-desktop.mjs --win && electron-builder --win --x64",
+    "dist": "next build && node scripts/prepare-desktop.mjs && electron-builder"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.14.0",
@@ -25,7 +28,77 @@
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "electron": "^45.5.0",
+    "electron-builder": "^26.18.0",
     "typescript": "^5.9.3",
     "vitest": "^5.1.2"
+  },
+  "author": "Cochess",
+  "build": {
+    "appId": "app.cochess.desktop",
+    "productName": "Cochess",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build-resources"
+    },
+    "files": [
+      "electron/**",
+      "package.json",
+      "!**/node_modules/**"
+    ],
+    "extraResources": [
+      {
+        "from": "build/server",
+        "to": "server",
+        "filter": [
+          "**/*"
+        ]
+      },
+      {
+        "from": "build/engines",
+        "to": "engines",
+        "filter": [
+          "**/*"
+        ]
+      }
+    ],
+    "asar": true,
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "signAndEditExecutable": true,
+      "artifactName": "Cochess-${version}-${arch}-${target}.${ext}",
+      "icon": "build-resources/icon.png"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "artifactName": "Cochess-Setup-${version}.${ext}",
+      "shortcutName": "Cochess"
+    },
+    "portable": {
+      "artifactName": "Cochess-${version}-portable.${ext}"
+    },
+    "mac": {
+      "target": "dmg",
+      "category": "public.app-category.board-games"
+    },
+    "linux": {
+      "target": "AppImage",
+      "category": "Game"
+    },
+    "icon": "build-resources/icon.png",
+    "afterPack": "scripts/after-pack.cjs"
   }
 }

@@ -67,6 +67,31 @@ const GLYPH: Partial<Record<Classification, string>> = {
 
 let msgId = 1;
 
+type ShellApi = { minimize(): void; maximize(): void; close(): void };
+
+/** Min / max / close for the frameless desktop window (hidden in the browser and on macOS). */
+function WindowControls() {
+  const [shell, setShell] = useState<ShellApi | null>(null);
+  useEffect(() => {
+    const w = (window as unknown as { cochess?: ShellApi & { platform: string } }).cochess;
+    if (w && w.platform !== "darwin") setShell(w);
+  }, []);
+  if (!shell) return null;
+  return (
+    <div className="winctl">
+      <button aria-label="Minimize" onClick={() => shell.minimize()}>
+        <svg viewBox="0 0 10 10"><path d="M1 5h8" /></svg>
+      </button>
+      <button aria-label="Maximize" onClick={() => shell.maximize()}>
+        <svg viewBox="0 0 10 10"><rect x="1.5" y="1.5" width="7" height="7" /></svg>
+      </button>
+      <button aria-label="Close" className="x" onClick={() => shell.close()}>
+        <svg viewBox="0 0 10 10"><path d="M1.5 1.5l7 7M8.5 1.5l-7 7" /></svg>
+      </button>
+    </div>
+  );
+}
+
 function historyText(plies: Ply[], upto: number): string {
   const out: string[] = [];
   plies.slice(0, upto).forEach((p) => {
@@ -523,6 +548,7 @@ export default function CoachApp() {
           <span className="sep">/</span>
           coach: {status?.llm ?? "…"}
         </div>
+        <WindowControls />
       </header>
 
       <main className="stage">
@@ -584,6 +610,16 @@ export default function CoachApp() {
               </button>
               <button onClick={() => setPgnOpen(true)}>Review PGN</button>
             </div>
+            {(mode !== "play" || showEngine) && pos && pos.report.lines.length > 0 && (
+              <div className="eng mono" title={pos.report.engine}>
+                {pos.report.lines.slice(0, 3).map((l, i) => (
+                  <div key={i} className="eng-line">
+                    <b>{l.eval}</b>
+                    <span>{l.san.slice(0, 6).join(" ")}</span>
+                  </div>
+                ))}
+              </div>
+            )}
             <div className="record">
               <div className="record-head mono">GAME RECORD</div>
               <div className="record-body mono">
@@ -683,24 +719,6 @@ export default function CoachApp() {
               onSelect={jumpToMove}
               onCalibrated={(sum) => setReview((r) => (r ? { ...r, summary: sum } : r))}
             />
-          )}
-          {(mode !== "play" || showEngine) && pos && (
-            <div className="panel">
-              <div className="panel-head mono">
-                <span>engine lines</span>
-                <span>{pos.report.engine}</span>
-              </div>
-              {pos.report.lines.map((l, i) => (
-                <div className="line mono" key={i}>
-                  <b>{l.eval}</b> <span>{l.san.slice(0, 10).join(" ")}</span>
-                </div>
-              ))}
-              {pos.report.features.plans[turn === "w" ? "white" : "black"].slice(0, 2).map((p, i) => (
-                <p key={i} className="plan">
-                  {p}
-                </p>
-              ))}
-            </div>
           )}
           {status?.maia && (!status.maia.lc0 || !status.maia.weights) && (
             <div className="panel warn">

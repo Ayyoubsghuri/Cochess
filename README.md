@@ -62,7 +62,6 @@ Not ported: the Maia-based game-rating estimate (it needs the Maia-3 ONNX model)
 
 ## Run
 
-The desktop window has no OS title bar or menu bar. The app's own top bar is the drag handle, and the native minimise, maximise and close buttons sit on top of it (traffic lights on macOS).
 
 
 ```bash
@@ -73,6 +72,16 @@ npm test              # analysis tests (engine tests run if Stockfish is install
 ```
 
 Settings live in `~/.cochess/settings.json`. Override the location with `COCHESS_HOME`.
+
+## Windows .exe
+
+```bash
+npm run dist:win
+```
+
+This builds `dist/Cochess-Setup-<version>.exe` (installer) and `dist/Cochess-<version>-portable.exe` (a single file, no install needed). Stockfish 17.1 for Windows is downloaded and bundled, so the app works out of the box. Building the installer on Linux needs Wine. The **Desktop build** GitHub Action builds both on a Windows runner: run it from the Actions tab, or push a `v*` tag.
+
+The window has no OS title bar or menu bar. The app's top bar is the drag region, with its own minimize, maximize and close buttons. On macOS the traffic lights are kept, inset into the bar.
 
 ## Project layout
 
