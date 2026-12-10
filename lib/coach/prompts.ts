@@ -122,3 +122,59 @@ Answer the question directly, as their coach, grounded in the FACTS below. If th
 FACTS:
 ${compact(facts)}`;
 }
+
+// ---------------------------------------------------------------------------
+// Local models (Ollama, LM Studio, llama.cpp ...): a short system prompt and
+// a small, pre-digested input. Instead of the full JSON facts, the model gets
+// the deterministic coach notes (already correct, already in words) and only
+// has to turn them into a short, friendly lesson. Small models do this well
+// and fast; parsing a large JSON blob is what makes them slow and confused.
+// ---------------------------------------------------------------------------
+
+export const COACH_SYSTEM_LOCAL = `You are a friendly chess coach. You get NOTES written by a chess engine. They are correct.
+Rules:
+- Use only moves and lines that appear in the NOTES. Never invent moves.
+- Explain the idea in plain words: what the move does, what it allows, what was better and why.
+- Keep it short: at most 120 words, 2 short paragraphs.
+- End with one line starting "Lesson:".`;
+
+const LOCAL_LEVEL: Record<CoachLevel, string> = {
+  beginner: "The student is a beginner: use simple words and explain any chess term.",
+  club: "The student is a club player.",
+  advanced: "The student is a strong club player: be concrete.",
+  master: "The student is a master: be brief and precise.",
+};
+
+/** Notes without markdown headers/bold, which only cost tokens. */
+const plain = (md: string) =>
+  md
+    .replace(/^#+\s*/gm, "")
+    .replace(/\*\*/g, "")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim()
+    .slice(0, 1800);
+
+export function localMovePrompt(r: MoveReport, level: CoachLevel, notes: string): string {
+  return `${LOCAL_LEVEL[level]}
+Explain ${r.mover}'s move ${r.played.san} (${r.classification}).
+
+NOTES:
+${plain(notes)}`;
+}
+
+export function localPositionPrompt(r: PositionReport, level: CoachLevel, notes: string): string {
+  return `${LOCAL_LEVEL[level]}
+Explain this position: who is better and why, the threats, and the plan for ${r.sideToMove}.
+
+NOTES:
+${plain(notes)}`;
+}
+
+export function localChatPrompt(question: string, level: CoachLevel, notes: string): string {
+  return `${LOCAL_LEVEL[level]}
+The student asks: "${question}"
+Answer the question directly, using the NOTES.
+
+NOTES:
+${plain(notes)}`;
+}

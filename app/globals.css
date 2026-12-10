@@ -364,3 +364,7 @@ html[data-shell="darwin"] .topbar { padding-left: 74px; }
 .winctl button:hover { background: var(--ink); color: var(--paper); }
 .winctl button.x:hover { background: var(--orange); border-color: var(--orange); color: #fff; }
 .winctl svg { width: 10px; height: 10px; fill: none; stroke: currentColor; stroke-width: 1.4; }
+
+/* "Explain with AI" / stop under a coach message */
+.ai-btn { display: inline-block; margin-top: 8px; background: none; border: 1.5px solid var(--ink); border-radius: 999px; padding: 3px 10px; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--ink); }
+.ai-btn:hover { background: var(--ink); color: var(--paper); }

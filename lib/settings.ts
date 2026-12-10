@@ -47,6 +47,13 @@ export interface Settings {
   openaiApiKey: string;
 
   coachLevel: CoachLevel;
+  /**
+   * When the AI coach speaks on its own: "key" = only for key moments
+   * (blunders, mistakes, misses, brilliant/great moves), "always" = every one
+   * of your moves, "ask" = never by itself (press "Explain with AI").
+   * The instant engine explanation is always shown.
+   */
+  coachAuto: "key" | "always" | "ask";
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -74,6 +81,7 @@ export const DEFAULT_SETTINGS: Settings = {
   openaiModel: "local-model",
   openaiApiKey: "",
   coachLevel: "club",
+  coachAuto: "key",
 };
 
 export const dir = process.env.COCHESS_HOME || path.join(os.homedir(), ".cochess");

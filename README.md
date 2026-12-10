@@ -30,6 +30,16 @@ What the analyser detects:
 - **Review:** paste a PGN for a full game review: the opening (ECO + name), accuracy for both sides, ACPL, per-phase accuracy (opening / middlegame / endgame), move counts by quality and a clickable win-chance graph. Every move is graded *book, brilliant, great, best, excellent, good, inaccuracy, mistake, miss* or *blunder*. Click a key moment or the graph for the full explanation.
 - **Ask:** chat with the coach, for example *"why not Bxf7+?"* or *"what's my plan here?"*. Any move you mention gets analysed by the engine before the coach answers.
 
+## Coach speed (local LLMs)
+
+The engine explanation for every move appears instantly. The LLM is only asked when it's worth it:
+
+- **When the AI speaks** (Settings → coach): *Key moments only* (default: blunders, mistakes, misses, brilliant and great moves), *Every one of my moves*, or *Only when I ask*. Any explanation can be expanded with **✦ Explain with AI**.
+- Stepping through moves (arrows, game record, review graph) never calls the LLM. Answers are cached, so revisiting a move is instant.
+- Only one AI answer runs at a time. Starting another, or pressing **■ stop**, cancels the previous one at the model too, so a local GPU never works through a queue of stale requests.
+- Local models (Ollama, LM Studio, llama.cpp) get a compact prompt: the engine's own notes in plain words plus a short instruction. That is about 340 tokens instead of about 1,500, with a 4k context, a ~150-word answer cap, no "thinking" pass, and Ollama's `keep_alive` so the model stays loaded between moves.
+- **Review this game** reviews the game you just played, with no PGN pasting.
+
 ## Game review & accuracy
 
 The review engine is ported from [ChessLens](https://github.com/Ayyoubsghuri/Chesslens):

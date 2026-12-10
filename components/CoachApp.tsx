@@ -31,7 +31,12 @@ interface Msg {
   title?: string;
   md: string;
   streaming?: boolean;
+  /** Optional AI explanation for this message: shown on demand, cached by `key`. */
+  ai?: { key: string; body: Record<string, unknown>; base: string; state: "idle" | "streaming" | "done" };
 }
+
+/** Moments worth the AI coach's time without being asked. */
+const KEY_MOMENTS = ["blunder", "mistake", "miss", "brilliant", "great"];
 
 interface Status {
   engine: string | null;
@@ -137,6 +142,12 @@ export default function CoachApp() {
   const [pgnText, setPgnText] = useState("");
   const [review, setReview] = useState<ReviewState | null>(null);
   const [accMethod, setAccMethod] = useState<AccuracyMethod>("chesscom");
+  const [coachAuto, setCoachAuto] = useState<"key" | "always" | "ask">("key");
+  /** AI answers already given, by position+move: revisiting a move never re-asks the LLM. */
+  const aiCache = useRef(new Map<string, string>());
+  /** The one AI request allowed to run at a time (local GPUs handle one well, a queue badly). */
+  const aiRun = useRef<{ id: number; ctrl: AbortController } | null>(null);
+  const msgsRef = useRef<Msg[]>([]);
   const [bot, setBot] = useState<{ engine: "stockfish" | "maia"; elo: number; maia: number }>({ engine: "stockfish", elo: 1500, maia: 1500 });
   const botElo = bot.engine === "maia" ? bot.maia : bot.elo;
   const botName = bot.engine === "maia" ? `Maia ${bot.maia}` : `Stockfish ${bot.elo}`;
@@ -160,6 +171,7 @@ export default function CoachApp() {
         if (!s) return;
         setBot({ engine: s.botEngine === "maia" ? "maia" : "stockfish", elo: Number(s.botElo), maia: Number(s.maiaLevel) });
         if (s.accuracyMethod === "lichess" || s.accuracyMethod === "chesscom") setAccMethod(s.accuracyMethod);
+        if (s.coachAuto === "key" || s.coachAuto === "always" || s.coachAuto === "ask") setCoachAuto(s.coachAuto);
       })
       .catch(() => undefined);
   }, []);
@@ -178,6 +190,10 @@ export default function CoachApp() {
       return next;
     });
   }, []);
+
+  useEffect(() => {
+    msgsRef.current = messages;
+  }, [messages]);
 
   useEffect(() => {
     feedRef.current?.scrollTo({ top: feedRef.current.scrollHeight, behavior: "smooth" });
@@ -212,21 +228,57 @@ export default function CoachApp() {
 
   const aiEnabled = status?.provider && status.provider !== "none";
 
-  /** Stream the AI coach's explanation into a message (if an LLM is configured). */
+  /** Stop the running AI answer (if any). A half-written answer falls back to the engine text. */
+  const stopAi = useCallback(() => {
+    const run = aiRun.current;
+    if (!run) return;
+    aiRun.current = null;
+    run.ctrl.abort();
+    setMessages((ms) =>
+      ms.map((m) =>
+        m.id === run.id
+          ? m.ai
+            ? { ...m, md: m.ai.base, streaming: false, tag: "ENGINE", ai: { ...m.ai, state: "idle" } }
+            : { ...m, streaming: false, md: m.md || "_Stopped._" }
+          : m,
+      ),
+    );
+  }, []);
+
+  /** Stream the AI coach into message `id`. Only one runs at a time: a new one stops the previous. */
   const streamCoach = useCallback(
-    async (id: number, body: Record<string, unknown>) => {
-      patch(id, { streaming: true });
+    async (id: number, body: Record<string, unknown>, cacheKey?: string) => {
+      if (cacheKey && aiCache.current.has(cacheKey)) {
+        setMessages((ms) => ms.map((m) => (m.id === id ? { ...m, md: aiCache.current.get(cacheKey)!, tag: "COACH · AI", ai: m.ai && { ...m.ai, state: "done" } } : m)));
+        return;
+      }
+      stopAi();
+      const ctrl = new AbortController();
+      aiRun.current = { id, ctrl };
+      setMessages((ms) => ms.map((m) => (m.id === id ? { ...m, streaming: true, ai: m.ai && { ...m.ai, state: "streaming" } } : m)));
+      let full = "";
       try {
-        await track(
-          streamText("/api/coach", body, (full) => patch(id, { md: full, tag: aiEnabled ? "COACH · AI" : "COACH" })),
+        full = await track(
+          streamText("/api/coach", body, (t) => patch(id, { md: t, tag: aiEnabled ? "COACH · AI" : "COACH" }), ctrl.signal),
         );
+        if (cacheKey && full.trim() && !full.includes("AI coach unavailable")) aiCache.current.set(cacheKey, full);
+        setMessages((ms) => ms.map((m) => (m.id === id ? { ...m, streaming: false, ai: m.ai && { ...m.ai, state: "done" } } : m)));
       } catch (e) {
-        patch(id, { md: `_Coach unavailable: ${(e as Error).message}_` });
+        if (ctrl.signal.aborted) return; // stopAi already restored the message
+        patch(id, { md: `_Coach unavailable: ${(e as Error).message}_`, streaming: false });
       } finally {
-        patch(id, { streaming: false });
+        if (aiRun.current?.ctrl === ctrl) aiRun.current = null;
       }
     },
-    [patch, track, aiEnabled],
+    [patch, track, aiEnabled, stopAi],
+  );
+
+  /** "Explain with AI" on an engine message. */
+  const explainWithAi = useCallback(
+    (m: Msg) => {
+      if (m.ai) void streamCoach(m.id, m.ai.body, m.ai.key);
+    },
+    [streamCoach],
   );
 
   const analyzePosition = useCallback(
@@ -242,9 +294,14 @@ export default function CoachApp() {
     [posReports, track, push],
   );
 
-  /** Get the engine report for ply `i` and let the coach explain it. */
+  /**
+   * Engine report for ply `i`, explained instantly with the built-in text.
+   * The AI only joins in when `auto` is set and the move deserves it
+   * (see the "when the AI speaks" setting); otherwise the message gets an
+   * "Explain with AI" button.
+   */
   const explainMove = useCallback(
-    async (allPlies: Ply[], i: number, opts: { deep: boolean; opponent?: boolean }) => {
+    async (allPlies: Ply[], i: number, opts: { auto: boolean; opponent?: boolean }) => {
       const ply = allPlies[i];
       let res = moveReports[i];
       if (!res) {
@@ -269,12 +326,25 @@ export default function CoachApp() {
         });
         return;
       }
-      const id = push({ role: "coach", tag: "ENGINE", title: ply.san, md: res.text });
-      if (opts.deep && aiEnabled) {
-        await streamCoach(id, { mode: "move", report: r, history: historyText(allPlies, i) });
+      const key = `move:${ply.fenBefore}:${ply.uci}`;
+      // Clicking the same move twice doesn't stack up duplicate explanations.
+      const last = msgsRef.current[msgsRef.current.length - 1];
+      let id = last?.ai?.key === key ? last.id : -1;
+      if (id < 0) {
+        const cached = aiCache.current.get(key);
+        id = push({
+          role: "coach",
+          tag: cached ? "COACH · AI" : "ENGINE",
+          title: ply.san,
+          md: cached ?? res.text,
+          ai: { key, base: res.text, body: { mode: "move", report: r, history: historyText(allPlies, i) }, state: cached ? "done" : "idle" },
+        });
+        if (cached) return;
       }
+      const worth = coachAuto === "always" || (coachAuto === "key" && KEY_MOMENTS.includes(r.classification));
+      if (opts.auto && aiEnabled && worth) await streamCoach(id, { mode: "move", report: r, history: historyText(allPlies, i) }, key);
     },
-    [moveReports, track, push, aiEnabled, streamCoach],
+    [moveReports, track, push, aiEnabled, streamCoach, coachAuto],
   );
 
   const applyMove = useCallback(
@@ -309,8 +379,8 @@ export default function CoachApp() {
         const next = applyMove(uci, current, current.length);
         if (!next) return;
         const over = gameOverText(next[next.length - 1].fen);
-        if (over) push({ role: "note", md: over });
-        void explainMove(next, next.length - 1, { deep: false, opponent: true });
+        if (over) push({ role: "note", md: `${over} Press **Review this game** for accuracy and the key moments.` });
+        void explainMove(next, next.length - 1, { auto: false, opponent: true });
         void analyzePosition(next[next.length - 1].fen);
       } catch (e) {
         push({ role: "note", md: `Bot error: ${(e as Error).message}` });
@@ -331,9 +401,9 @@ export default function CoachApp() {
       const f = next[idx].fen;
       const end = gameOverText(f);
       if (mode === "play" && !end) void botTurn(next);
-      void explainMove(next, idx, { deep: true });
+      void explainMove(next, idx, { auto: true });
       if (mode === "analyze") void analyzePosition(f);
-      if (end) push({ role: "note", md: end });
+      if (end) push({ role: "note", md: `${end} Press **Review this game** for accuracy and the key moments.` });
     },
     [mode, plies, cursor, applyMove, botTurn, explainMove, analyzePosition, push],
   );
@@ -399,8 +469,10 @@ export default function CoachApp() {
         return;
       }
     }
-    const id = push({ role: "coach", tag: "POSITION", md: r.text });
-    if (aiEnabled) await streamCoach(id, { mode: "position", report: r.report, history: historyText(plies, cursor) });
+    const key = `pos:${fen}`;
+    const body = { mode: "position", report: r.report, history: historyText(plies, cursor) };
+    const id = push({ role: "coach", tag: "POSITION", md: r.text, ai: { key, base: r.text, body, state: "idle" } });
+    if (aiEnabled) await streamCoach(id, body, key);
   }, [posReports, fen, track, push, aiEnabled, streamCoach, plies, cursor]);
 
   const ask = useCallback(async () => {
@@ -413,7 +485,8 @@ export default function CoachApp() {
     await streamCoach(id, { mode: "chat", fen, question: q, history: historyText(plies, cursor), chat: history });
   }, [question, chatHistory, push, streamCoach, fen, plies, cursor]);
 
-  const startReview = useCallback(async () => {
+  const startReview = useCallback(async (pgnOverride?: string) => {
+    const pgn = pgnOverride ?? pgnText;
     setPgnOpen(false);
     setMode("review");
     setMoveReports({});
@@ -422,7 +495,7 @@ export default function CoachApp() {
     push({ role: "note", md: "Reviewing the game — each position is searched once, then moves are graded (ChessLens method)." });
     try {
       await track(
-        streamJsonLines<Record<string, unknown>>("/api/review", { pgn: pgnText }, (o) => {
+        streamJsonLines<Record<string, unknown>>("/api/review", { pgn }, (o) => {
           if (o.type === "start") {
             const ms = o.moves as { san: string; uci: string; before: string; after: string }[];
             const ps: Ply[] = ms.map((m) => ({ san: m.san, uci: m.uci, fenBefore: m.before, fen: m.after, color: m.before.split(" ")[1] as "w" | "b" }));
@@ -456,10 +529,25 @@ export default function CoachApp() {
     setReview((r) => (r ? { ...r, running: false } : r));
   }, [pgnText, push, track]);
 
+  /** Review the game on the board (the one just played) without pasting a PGN. */
+  const reviewThisGame = useCallback(() => {
+    if (!plies.length) return;
+    const g = new Chess(plies[0].fenBefore);
+    for (const p of plies) g.move(p.san);
+    const pc = playerColor === "w";
+    if (mode === "play") {
+      g.setHeader("White", pc ? "You" : botName);
+      g.setHeader("Black", pc ? botName : "You");
+    }
+    const pgn = g.pgn();
+    setPgnText(pgn);
+    void startReview(pgn);
+  }, [plies, playerColor, mode, botName, startReview]);
+
   const jumpToMove = useCallback(
     (i: number) => {
       setCursor(i + 1);
-      void explainMove(plies, i, { deep: true });
+      void explainMove(plies, i, { auto: true });
     },
     [plies, explainMove],
   );
@@ -608,7 +696,11 @@ export default function CoachApp() {
               <button onClick={() => setShowEngine((v) => !v)} className={showEngine ? "on" : ""}>
                 Engine {showEngine ? "on" : "off"}
               </button>
-              <button onClick={() => setPgnOpen(true)}>Review PGN</button>
+              {mode !== "review" && plies.length > 1 ? (
+                <button onClick={reviewThisGame} className={over ? "on" : ""}>Review this game</button>
+              ) : (
+                <button onClick={() => setPgnOpen(true)}>Review PGN</button>
+              )}
             </div>
             {(mode !== "play" || showEngine) && pos && pos.report.lines.length > 0 && (
               <div className="eng mono" title={pos.report.engine}>
@@ -687,6 +779,16 @@ export default function CoachApp() {
                   {m.tag && <span className="mono tag">{m.tag}</span>}
                   {m.md ? <Markdown text={m.md} /> : <p className="mono dim">thinking…</p>}
                   {m.streaming && <span className="caret" />}
+                  {aiEnabled && m.ai && m.ai.state === "idle" && (
+                    <button className="ai-btn mono" onClick={() => explainWithAi(m)}>
+                      ✦ explain with ai
+                    </button>
+                  )}
+                  {m.streaming && aiRun.current?.id === m.id && (
+                    <button className="ai-btn mono" onClick={stopAi}>
+                      ■ stop
+                    </button>
+                  )}
                 </article>
               ))}
             </div>
@@ -756,7 +858,7 @@ export default function CoachApp() {
               <button className="btn ghost mono" onClick={() => setPgnOpen(false)}>
                 CANCEL
               </button>
-              <button className="btn mono" onClick={startReview} disabled={!pgnText.trim()}>
+              <button className="btn mono" onClick={() => void startReview()} disabled={!pgnText.trim()}>
                 START REVIEW →
               </button>
             </div>

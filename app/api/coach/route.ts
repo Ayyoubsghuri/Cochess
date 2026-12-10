@@ -1,8 +1,8 @@
 import { Chess } from "chess.js";
 import { getEngine } from "@/lib/engine/uci";
 import { MoveReport, PositionReport, moveReport, positionReport } from "@/lib/analysis/report";
-import { chatPrompt, moveExplainPrompt, positionExplainPrompt } from "@/lib/coach/prompts";
-import { ChatTurn, streamCoach } from "@/lib/coach/llm";
+import { chatPrompt, localChatPrompt, localMovePrompt, localPositionPrompt, moveExplainPrompt, positionExplainPrompt } from "@/lib/coach/prompts";
+import { ChatTurn, isLocal, streamCoach } from "@/lib/coach/llm";
 import { moveText, positionText } from "@/lib/coach/template";
 import { loadSettings } from "@/lib/settings";
 import { textStream } from "@/lib/api";
@@ -43,17 +43,19 @@ export async function POST(req: Request) {
   const body = (await req.json()) as Body;
   const s = loadSettings();
   const history = body.history ?? "";
-  const prior = (body.chat ?? []).slice(-12);
+  const local = isLocal(s);
+  // Local models: little chat history, so the prompt stays small and fast.
+  const prior = (body.chat ?? []).slice(local ? -4 : -12);
 
-  return textStream(async function* () {
+  return textStream(async function* (signal) {
     let prompt: string;
     let fallback: string;
     if (body.mode === "move" && body.report?.kind === "move") {
-      prompt = moveExplainPrompt(body.report, s.coachLevel, history);
       fallback = moveText(body.report);
+      prompt = local ? localMovePrompt(body.report, s.coachLevel, fallback) : moveExplainPrompt(body.report, s.coachLevel, history);
     } else if (body.mode === "position" && body.report?.kind === "position") {
-      prompt = positionExplainPrompt(body.report, s.coachLevel, history);
       fallback = positionText(body.report);
+      prompt = local ? localPositionPrompt(body.report, s.coachLevel, fallback) : positionExplainPrompt(body.report, s.coachLevel, history);
     } else {
       const fen = body.fen!;
       const engine = await getEngine();
@@ -62,10 +64,12 @@ export async function POST(req: Request) {
       for (const uci of mentionedMoves(fen, body.question ?? "")) {
         mentioned.push(await moveReport(engine, fen, uci, Math.min(s.analysisMs, 1000), 2));
       }
-      prompt = chatPrompt(body.question ?? "", s.coachLevel, ctx, mentioned, history);
       fallback = mentioned.length
         ? mentioned.map(moveText).join("\n\n---\n\n")
         : positionText(ctx);
+      prompt = local
+        ? localChatPrompt(body.question ?? "", s.coachLevel, mentioned.length ? `${fallback}\n\nPosition: ${ctx.verdict}` : fallback)
+        : chatPrompt(body.question ?? "", s.coachLevel, ctx, mentioned, history);
     }
 
     if (s.llmProvider === "none") {
@@ -83,9 +87,10 @@ export async function POST(req: Request) {
     if (msgs.length && msgs[msgs.length - 1].role === "user") msgs.pop();
     msgs.push({ role: "user", content: prompt });
     try {
-      yield* streamCoach(s, msgs);
+      yield* streamCoach(s, msgs, signal);
     } catch (e) {
+      if (signal.aborted) return;
       yield `_AI coach unavailable (${e instanceof Error ? e.message : String(e)}). Showing the built-in analysis:_\n\n${fallback}`;
     }
-  });
+  }, req.signal);
 }

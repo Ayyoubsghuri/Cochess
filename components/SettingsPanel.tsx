@@ -111,6 +111,15 @@ export default function SettingsPanel({ onClose }: { onClose: () => void }) {
                 <option value="none">Built-in only (offline, no LLM)</option>
               </select>
             </Field>
+            {s.llmProvider !== "none" && (
+              <Field label="when the ai speaks" hint="Every move always gets the instant engine explanation. The AI adds to it.">
+                <select value={String(s.coachAuto ?? "key")} onChange={set("coachAuto")}>
+                  <option value="key">Key moments only (recommended)</option>
+                  <option value="always">Every one of my moves</option>
+                  <option value="ask">Only when I ask</option>
+                </select>
+              </Field>
+            )}
             {s.llmProvider === "anthropic" && (
               <>
                 <Field label="model">{text("anthropicModel", "claude-opus-5-5")}</Field>

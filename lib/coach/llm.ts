@@ -7,30 +7,36 @@
  */
 import Anthropic from "@anthropic-ai/sdk";
 import type { Settings } from "../settings";
-import { COACH_SYSTEM } from "./prompts";
+import { COACH_SYSTEM, COACH_SYSTEM_LOCAL } from "./prompts";
 
 export interface ChatTurn {
   role: "user" | "assistant";
   content: string;
 }
 
-export async function* streamCoach(s: Settings, messages: ChatTurn[]): AsyncGenerator<string> {
+/** Local models (Ollama, LM Studio, llama.cpp...) get a short system prompt and a token cap. */
+export const isLocal = (s: Settings) => s.llmProvider === "ollama" || s.llmProvider === "openai-compatible";
+
+/** Keep local answers short: enough for ~150 words, so a small GPU answers in seconds. */
+const LOCAL_MAX_TOKENS = 360;
+
+export async function* streamCoach(s: Settings, messages: ChatTurn[], signal?: AbortSignal): AsyncGenerator<string> {
   switch (s.llmProvider) {
     case "anthropic":
-      yield* streamAnthropic(s, messages);
+      yield* streamAnthropic(s, messages, signal);
       return;
     case "ollama":
-      yield* streamOllama(s, messages);
+      yield* streamOllama(s, messages, signal);
       return;
     case "openai-compatible":
-      yield* streamOpenAICompatible(s, messages);
+      yield* streamOpenAICompatible(s, messages, signal);
       return;
     default:
       return;
   }
 }
 
-async function* streamAnthropic(s: Settings, messages: ChatTurn[]): AsyncGenerator<string> {
+async function* streamAnthropic(s: Settings, messages: ChatTurn[], signal?: AbortSignal): AsyncGenerator<string> {
   const client = new Anthropic(s.anthropicApiKey ? { apiKey: s.anthropicApiKey } : {});
   const stream = client.beta.messages.stream({
     model: s.anthropicModel || "claude-opus-5-5",
@@ -42,7 +48,7 @@ async function* streamAnthropic(s: Settings, messages: ChatTurn[]): AsyncGenerat
     fallbacks: "default",
     system: [{ type: "text", text: COACH_SYSTEM, cache_control: { type: "ephemeral" } }],
     messages,
-  });
+  }, { signal });
   for await (const ev of stream) {
     if (ev.type === "content_block_delta" && ev.delta.type === "text_delta") yield ev.delta.text;
   }
@@ -70,16 +76,19 @@ async function* readLines(res: Response): AsyncGenerator<string> {
   if (buf.trim()) yield buf.trim();
 }
 
-async function* streamOllama(s: Settings, messages: ChatTurn[]): AsyncGenerator<string> {
+async function* streamOllama(s: Settings, messages: ChatTurn[], signal?: AbortSignal): AsyncGenerator<string> {
   const res = await fetch(`${s.ollamaUrl.replace(/\/$/, "")}/api/chat`, {
     method: "POST",
     headers: { "content-type": "application/json" },
+    signal,
     body: JSON.stringify({
       model: s.ollamaModel,
       stream: true,
-      think: false,
-      messages: [{ role: "system", content: COACH_SYSTEM }, ...messages],
-      options: { temperature: 0.4, num_ctx: 16384 },
+      think: false, // reasoning models (qwen3, deepseek-r1) answer far faster without a thinking pass
+      keep_alive: "30m", // keep the model loaded between moves instead of reloading it each time
+      messages: [{ role: "system", content: COACH_SYSTEM_LOCAL }, ...messages],
+      // A small context window is plenty for the compact prompt and much faster to process.
+      options: { temperature: 0.3, num_ctx: 4096, num_predict: LOCAL_MAX_TOKENS },
     }),
   });
   if (!res.ok) throw new Error(`Ollama error ${res.status}: ${await res.text()}`);
@@ -95,18 +104,20 @@ async function* streamOllama(s: Settings, messages: ChatTurn[]): AsyncGenerator<
   }
 }
 
-async function* streamOpenAICompatible(s: Settings, messages: ChatTurn[]): AsyncGenerator<string> {
+async function* streamOpenAICompatible(s: Settings, messages: ChatTurn[], signal?: AbortSignal): AsyncGenerator<string> {
   const res = await fetch(`${s.openaiBaseUrl.replace(/\/$/, "")}/chat/completions`, {
     method: "POST",
     headers: {
       "content-type": "application/json",
       ...(s.openaiApiKey ? { authorization: `Bearer ${s.openaiApiKey}` } : {}),
     },
+    signal,
     body: JSON.stringify({
       model: s.openaiModel,
       stream: true,
-      temperature: 0.4,
-      messages: [{ role: "system", content: COACH_SYSTEM }, ...messages],
+      temperature: 0.3,
+      max_tokens: LOCAL_MAX_TOKENS,
+      messages: [{ role: "system", content: COACH_SYSTEM_LOCAL }, ...messages],
     }),
   });
   if (!res.ok) throw new Error(`LLM server error ${res.status}: ${await res.text()}`);
